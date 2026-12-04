@@ -1,0 +1,126 @@
+"""Comparing circuits across tasks, framings and splits from their records.
+
+Records are keyed <task>_<framing>_s<split>, as discovery writes them, and each holds the
+circuit's scored edges and, with a sweep, its faithfulness at every budget. A circuit at
+budget k is the k edges of largest |score| (top-k circuits are nested).
+"""
+
+import itertools
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+import numpy as np
+
+RELATIONS = ("same task, same framing", "same task, other framing", "other task")
+
+
+def parse_key(key: str) -> Tuple[str, str, str]:
+    """(task, framing, split) of a record key such as 'sva_v1_s0'."""
+    task, framing, split = key.rsplit("_", 2)
+    return task, framing, split
+
+
+def top_edges(record: dict, k: Optional[int] = None) -> Set[str]:
+    """Names of the circuit's k edges of largest |score| (all its edges without k)."""
+    edges = sorted(record["layer1"]["circuit"]["edges"], key=lambda e: -abs(e.get("score") or 0.0))
+    return {e["name"] for e in (edges if k is None else edges[:k])}
+
+
+def jaccard(a: Set[str], b: Set[str]) -> float:
+    return len(a & b) / len(a | b) if a | b else 1.0
+
+
+def shared_edges(records: Dict[str, dict], k: Optional[int] = None) -> Set[str]:
+    """Edges that are in every one of the circuits at budget k."""
+    sets = [top_edges(r, k) for r in records.values()]
+    return set.intersection(*sets) if sets else set()
+
+
+def faithfulness_curves(records: Dict[str, dict], by: Optional[str] = "task",
+                        quantiles: Sequence[float] = (0.25, 0.5, 0.75)) -> Dict[str, Dict[int, List[float]]]:
+    """{group: {budget: [quantiles of faithfulness]}} over the circuits of each group.
+
+    by is 'task', 'framing' or None (one group, 'all').
+    """
+    groups: Dict[str, Dict[int, list]] = {}
+    for key, rec in records.items():
+        sweep = ((rec.get("layer1") or {}).get("metrics") or {}).get("k_sweep")
+        if not sweep:
+            continue
+        task, framing, _ = parse_key(key)
+        g = {"task": task, "framing": framing, None: "all"}[by]
+        for k, v in sweep.items():
+            groups.setdefault(g, {}).setdefault(int(k), []).append(v["faithfulness"])
+    return {g: {k: [float(q) for q in np.quantile(v, quantiles)] for k, v in sorted(per_k.items())}
+            for g, per_k in sorted(groups.items())}
+
+
+def edge_overlap(records: Dict[str, dict], k: Optional[int] = None) -> Dict[Tuple[str, str], float]:
+    """Jaccard overlap of the edge sets at budget k, for every pair of circuits."""
+    edges = {key: top_edges(rec, k) for key, rec in records.items()}
+    return {(a, b): jaccard(edges[a], edges[b]) for a, b in itertools.combinations(sorted(edges), 2)}
+
+
+def overlap_by_relation(records: Dict[str, dict], k: Optional[int] = None) -> Dict[str, List[float]]:
+    """Pairwise overlaps grouped by how the two circuits relate: same task and framing (found on
+    different splits, so on different pairs), same task in another framing, or another task."""
+    out: Dict[str, List[float]] = {r: [] for r in RELATIONS}
+    for (a, b), j in edge_overlap(records, k).items():
+        (ta, fa, _), (tb, fb, _) = parse_key(a), parse_key(b)
+        out[RELATIONS[2] if ta != tb else RELATIONS[0] if fa == fb else RELATIONS[1]].append(j)
+    return out
+
+
+def overlap_by_framing(records: Dict[str, dict], task: str, k: Optional[int] = None,
+                       framings: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, float]]:
+    """{framing: {framing: mean overlap}} between the circuits of one task; the diagonal
+    compares circuits of the same framing on different splits."""
+    own = {key: rec for key, rec in records.items() if parse_key(key)[0] == task}
+    framings = sorted({parse_key(key)[1] for key in own}) if framings is None else list(framings)
+    pairs = edge_overlap(own, k)
+    out = {}
+    for fa in framings:
+        out[fa] = {}
+        for fb in framings:
+            vals = [j for (a, b), j in pairs.items() if {parse_key(a)[1], parse_key(b)[1]} == {fa, fb}
+                    and (fa != fb or parse_key(a)[1] == parse_key(b)[1])]
+            out[fa][fb] = float(np.mean(vals)) if vals else float("nan")
+    return out
+
+
+def _ranks(x: np.ndarray) -> np.ndarray:
+    """Ranks with ties given their average rank."""
+    order = np.argsort(x, kind="mergesort")
+    ranks = np.empty(len(x))
+    ranks[order] = np.arange(len(x), dtype=float)
+    for v in np.unique(x):
+        tie = x == v
+        ranks[tie] = ranks[tie].mean()
+    return ranks
+
+
+def accuracy_vs_faithfulness(records: Dict[str, dict], coverage: Dict[str, dict], k: int,
+                             of: str = "valid") -> dict:
+    """Share of each task-framing's pairs that the model gets right (it prefers the target on the
+    clean prompt and the alternative on the corrupted one) against the faithfulness of its circuits
+    at budget k, with the Spearman correlation over the circuits.
+
+    of='valid' counts over the pairs that pass the length and single-token checks, of='all' over
+    all generated pairs (the share that filtering keeps). coverage is the 'coverage' block of the
+    filter's coverage.json ({'<task>_<framing>': {'n_raw', 'n_single_token', 'n_both_correct', ...}}).
+    """
+    if of not in ("valid", "all"):
+        raise ValueError("of must be 'valid' or 'all'")
+    rows = []
+    for key, rec in sorted(records.items()):
+        task, framing, _ = parse_key(key)
+        cov = coverage.get(f"{task}_{framing}") or {}
+        total = cov.get("n_single_token" if of == "valid" else "n_raw")
+        sweep = ((rec.get("layer1") or {}).get("metrics") or {}).get("k_sweep") or {}
+        if not total or str(k) not in sweep:
+            continue
+        rows.append((key, cov["n_both_correct"] / total, sweep[str(k)]["faithfulness"]))
+    if len(rows) < 3:
+        return {"rows": rows, "spearman": float("nan")}
+    x, y = np.array([r[1] for r in rows]), np.array([r[2] for r in rows])
+    rho = float(np.corrcoef(_ranks(x), _ranks(y))[0, 1])
+    return {"rows": rows, "spearman": rho}

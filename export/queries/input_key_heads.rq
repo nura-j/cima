@@ -1,0 +1,12 @@
+# Heads that read the input embeddings through their key, in any model and
+# task: the number of circuits with such an edge and the heads involved.
+PREFIX mechint: <http://purl.org/mechint#>
+SELECT ?model ?task (COUNT(DISTINCT ?circuit) AS ?circuits)
+       (GROUP_CONCAT(DISTINCT ?head; separator=" ") AS ?heads) WHERE {
+    ?circuit mechint:fromModel/mechint:modelName ?model ;
+             mechint:forTask/mechint:taskName ?task ;
+             mechint:hasMemberEdge ?e .
+    ?e mechint:hasSource ?src ; mechint:hasTarget ?h ; mechint:port "k" .
+    ?src a mechint:Input .
+    ?h a mechint:AttentionHead ; mechint:address ?head .
+} GROUP BY ?model ?task ORDER BY ?model ?task

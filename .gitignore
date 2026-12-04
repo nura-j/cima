@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+
+# Data, models and results written by the scripts and notebooks
+data/
+models/
+analysis/
+results/
+probes/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
