@@ -5,7 +5,7 @@
 
 CIMA links the stages of a mechanistic interpretability study in one pipeline: it generates minimal prompt pairs, filters them for each model, discovers circuits, and analyses their components, for pre-trained TransformerLens models and for models trained in the toolkit, after training or on checkpoints saved during training. Every stage stores its output with the prompts and settings that produced it, so a circuit can be rerun, compared across tasks, framings and models, and checked.
 
-![The architecture of CIMA](docs/figures/cima_architecture.png)
+![The CIMA workflow, step by step](docs/figures/cima_steps.gif)
 
 | Module | What it does | Guide |
 | --- | --- | --- |
