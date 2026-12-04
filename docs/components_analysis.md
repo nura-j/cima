@@ -200,6 +200,8 @@ plot_logit_lens(cfs.logit_lens, "goal_logit_lens.png")
 
 `plot_cfs_summary` colours the DLA bars by each head's dominant role, `plot_dla_comparison` sets several signatures side by side, and `plot_logit_lens_overlay` draws several logit lenses against relative depth.
 
+Every plot function saves to its path, as PNG, PDF or SVG from the extension, and returns the path; without a path it returns the figure, which a notebook shows (`plot_dla(cfs)`). The figures share one style (`viz.style`): blue for components that favour the target, maroon for those that favour the alternative, grey for marginal ones, and components named `H5.2` and `MLP3`. `plot_dla(cfs, highlight=["a5.h2"])` draws the listed components in the component colour and the rest in grey, `max_components` keeps the largest, and `horizontal=True` draws one row per component.
+
 ## Answer token
 
 `token` (the default) scores the answer token stored in the pair file (`correct_idx`), the token the model is filtered and its circuit discovered on. `word` encodes `target_word` without a leading space and takes the first token: `doctor` rather than ` doctor`, which for semantic roles and IOI is not the token the model is scored on.

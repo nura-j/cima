@@ -26,6 +26,8 @@ import torch.nn as nn
 from scipy.sparse.linalg import LinearOperator, eigsh
 from torch.autograd import grad
 
+from viz.style import SEQUENTIAL, styled
+
 from .activations import device_of, model_inputs, model_source
 from .plotting import finish, output_dir, plt
 
@@ -291,13 +293,14 @@ class HessianAnalyzer:
             plot_history(history, model_name, self.folder, self.config.show_plots)
 
 
+@styled
 def plot_history(history: Dict[int, Dict], model_name: str = "", folder: Optional[str] = None, show: bool = False):
     """Spectrum summaries, eigenvalue heatmap, components, alignment and divergence over steps."""
     steps = sorted(s for s, r in history.items() if "hessian" in r)
     if not steps or folder is None:
         return
     h = [history[s]["hessian"] for s in steps]
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    fig, axes = plt.subplots(2, 2, figsize=(7.2, 4.8))
     for ax, key, label in zip(axes.flat, ("max_eigenvalue", "hessian_trace_estimate", "condition_number",
                                           "effective_rank_entropy"),
                               ("max eigenvalue", "trace estimate", "condition number", "effective rank (entropy)")):
@@ -311,8 +314,9 @@ def plot_history(history: Dict[int, Dict], model_name: str = "", folder: Optiona
     grid = np.full((width, len(steps)), np.nan)
     for j, m in enumerate(h):
         grid[:len(m["top_eigenvalues"]), j] = m["top_eigenvalues"]
-    fig = plt.figure(figsize=(12, 6))
-    plt.imshow(grid, aspect="auto", cmap="viridis")
+    fig = plt.figure(figsize=(6.4, 3.2))
+    plt.imshow(grid, aspect="auto", cmap=SEQUENTIAL)
+    plt.grid(False)
     plt.colorbar(label="eigenvalue")
     plt.xticks(range(len(steps)), steps, rotation=45)
     plt.xlabel("Step")
@@ -321,7 +325,7 @@ def plot_history(history: Dict[int, Dict], model_name: str = "", folder: Optiona
 
     comps = sorted({c for s in steps for c in history[s].get("components", {})})
     if comps:
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.0))
         for c in comps:
             xs = [s for s in steps if c in history[s].get("components", {})]
             for ax, key in zip(axes, ("max_eigenvalue", "hessian_trace_estimate")):
@@ -339,7 +343,7 @@ def plot_history(history: Dict[int, Dict], model_name: str = "", folder: Optiona
         xs = [s for s in steps if key in history[s]]
         if not xs:
             continue
-        fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+        fig, axes = plt.subplots(2, 2, figsize=(7.2, 4.8))
         for ax, m in zip(axes.flat, metrics):
             ax.plot(xs, [history[s][key][m] for s in xs], marker="o")
             ax.set_title(m.replace("_", " "))

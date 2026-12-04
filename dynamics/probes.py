@@ -29,6 +29,8 @@ from matplotlib.lines import Line2D
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
+from viz.style import SERIES, styled
+
 from .activations import LayerKey, LayerSpec, hidden_states
 from .plotting import finish, output_dir, plt
 from .taggers import LABEL_SOURCES, get_tagger, label_categories
@@ -375,6 +377,7 @@ def confidence_series(history: Dict[int, Dict[LayerKey, Dict[str, float]]]) -> D
     return out
 
 
+@styled
 def plot_confidence(history, label_names: List[str], model_name: str = "", folder: Optional[str] = None,
                     kind: str = "pos", show: bool = False):
     """Per layer: all categories over steps; per category: all layers; and one overview figure."""
@@ -383,7 +386,7 @@ def plot_confidence(history, label_names: List[str], model_name: str = "", folde
         return
     title = "POS" if kind == "pos" else "Semantic role"
     for layer, tags in series.items():
-        fig = plt.figure(figsize=(10, 5))
+        fig = plt.figure(figsize=(6.4, 3.2))
         for tag in label_names:
             if tags.get(tag):
                 steps, values = zip(*tags[tag])
@@ -394,7 +397,7 @@ def plot_confidence(history, label_names: List[str], model_name: str = "", folde
         plt.legend(loc="lower left")
         finish(fig, folder, f"{model_name}_{layer}_all_tags_combined")
     for i, tag in enumerate(label_names):
-        fig = plt.figure(figsize=(10, 5))
+        fig = plt.figure(figsize=(6.4, 3.2))
         for layer, tags in series.items():
             if tags.get(tag):
                 steps, values = zip(*tags[tag])
@@ -404,8 +407,8 @@ def plot_confidence(history, label_names: List[str], model_name: str = "", folde
         plt.ylabel("Confidence")
         plt.legend(loc="lower left")
         finish(fig, folder, f"{model_name}_all_layers_tag{i}_{tag}")
-    fig, ax = plt.subplots(figsize=(14, 7))
-    colours, styles = plt.get_cmap("tab10"), ["-", "--", "-.", ":"]
+    fig, ax = plt.subplots(figsize=(8, 4))
+    colours, styles = (lambda i: SERIES[i % len(SERIES)]), ["-", "--", "-.", ":"]
     layers = sorted(series)
     for i, tag in enumerate(label_names):
         for j, layer in enumerate(layers):
