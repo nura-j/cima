@@ -6,6 +6,8 @@ budget k is the k edges of largest |score| (top-k circuits are nested).
 """
 
 import itertools
+import re
+from collections import Counter
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -23,6 +25,20 @@ def top_edges(record: dict, k: Optional[int] = None) -> Set[str]:
     """Names of the circuit's k edges of largest |score| (all its edges without k)."""
     edges = sorted(record["layer1"]["circuit"]["edges"], key=lambda e: -abs(e.get("score") or 0.0))
     return {e["name"] for e in (edges if k is None else edges[:k])}
+
+
+def top_nodes(record: dict, k: Optional[int] = None) -> Set[str]:
+    """Components (heads and MLPs) joined by the circuit's k edges of largest |score|; the input
+    and the logits, which every circuit has, are left out."""
+    names = top_edges(record, k)
+    nodes = set()
+    for e in record["layer1"]["circuit"]["edges"]:
+        if e["name"] in names:
+            nodes |= {re.sub(r"<[qkv]>$", "", n) for n in (e["source"], e["target"])}
+    return nodes - {"input", "logits"}
+
+
+UNITS = {"edges": top_edges, "nodes": top_nodes}
 
 
 def jaccard(a: Set[str], b: Set[str]) -> float:
@@ -54,29 +70,41 @@ def faithfulness_curves(records: Dict[str, dict], by: Optional[str] = "task",
             for g, per_k in sorted(groups.items())}
 
 
-def edge_overlap(records: Dict[str, dict], k: Optional[int] = None) -> Dict[Tuple[str, str], float]:
-    """Jaccard overlap of the edge sets at budget k, for every pair of circuits."""
-    edges = {key: top_edges(rec, k) for key, rec in records.items()}
-    return {(a, b): jaccard(edges[a], edges[b]) for a, b in itertools.combinations(sorted(edges), 2)}
+def edge_overlap(records: Dict[str, dict], k: Optional[int] = None,
+                 unit: str = "edges") -> Dict[Tuple[str, str], float]:
+    """Jaccard overlap at budget k, |A & B| / |A | B|, for every pair of circuits: of their edge
+    sets, or with unit='nodes' of their component sets."""
+    if unit not in UNITS:
+        raise ValueError(f"unit must be one of {sorted(UNITS)}")
+    sets = {key: UNITS[unit](rec, k) for key, rec in records.items()}
+    return {(a, b): jaccard(sets[a], sets[b]) for a, b in itertools.combinations(sorted(sets), 2)}
 
 
-def overlap_by_relation(records: Dict[str, dict], k: Optional[int] = None) -> Dict[str, List[float]]:
+def edge_frequency(records: Dict[str, dict], k: Optional[int] = None) -> Dict[str, int]:
+    """Number of the circuits that contain each edge at budget k, most frequent first; the
+    edges in all of them are shared_edges."""
+    counts = Counter(name for rec in records.values() for name in top_edges(rec, k))
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def overlap_by_relation(records: Dict[str, dict], k: Optional[int] = None,
+                        unit: str = "edges") -> Dict[str, List[float]]:
     """Pairwise overlaps grouped by how the two circuits relate: same task and framing (found on
     different splits, so on different pairs), same task in another framing, or another task."""
     out: Dict[str, List[float]] = {r: [] for r in RELATIONS}
-    for (a, b), j in edge_overlap(records, k).items():
+    for (a, b), j in edge_overlap(records, k, unit).items():
         (ta, fa, _), (tb, fb, _) = parse_key(a), parse_key(b)
         out[RELATIONS[2] if ta != tb else RELATIONS[0] if fa == fb else RELATIONS[1]].append(j)
     return out
 
 
 def overlap_by_framing(records: Dict[str, dict], task: str, k: Optional[int] = None,
-                       framings: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, float]]:
+                       framings: Optional[Iterable[str]] = None, unit: str = "edges") -> Dict[str, Dict[str, float]]:
     """{framing: {framing: mean overlap}} between the circuits of one task; the diagonal
     compares circuits of the same framing on different splits."""
     own = {key: rec for key, rec in records.items() if parse_key(key)[0] == task}
     framings = sorted({parse_key(key)[1] for key in own}) if framings is None else list(framings)
-    pairs = edge_overlap(own, k)
+    pairs = edge_overlap(own, k, unit)
     out = {}
     for fa in framings:
         out[fa] = {}
@@ -85,6 +113,21 @@ def overlap_by_framing(records: Dict[str, dict], task: str, k: Optional[int] = N
                     and (fa != fb or parse_key(a)[1] == parse_key(b)[1])]
             out[fa][fb] = float(np.mean(vals)) if vals else float("nan")
     return out
+
+
+def transfer_by_framing(scores: Dict[Tuple[str, str], float],
+                        task: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    """{circuit framing: {pairs framing: mean faithfulness}} from transfer_faithfulness: how well
+    the circuits found on one framing explain the pairs of each framing. A circuit is never
+    scored on its own split, so the diagonal is measured on held-out pairs of the same framing."""
+    groups: Dict[str, Dict[str, list]] = {}
+    for (circuit, pairs), f in scores.items():
+        (tc, fc, sc), (tp, fp, sp) = parse_key(circuit), parse_key(pairs)
+        if (task is not None and (tc != task or tp != task)) or (tc, fc, sc) == (tp, fp, sp):
+            continue
+        if not np.isnan(f):
+            groups.setdefault(fc, {}).setdefault(fp, []).append(f)
+    return {fc: {fp: float(np.mean(v)) for fp, v in sorted(row.items())} for fc, row in sorted(groups.items())}
 
 
 def _ranks(x: np.ndarray) -> np.ndarray:
