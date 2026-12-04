@@ -17,6 +17,8 @@ import numpy as np
 import torch
 import pandas as pd
 
+from viz.style import INK, MUTED, TRAINING, styled
+
 from .activations import LayerKey, LayerSpec, hidden_states
 from .plotting import finish, layer_label, output_dir, plt
 
@@ -75,41 +77,42 @@ class IntrinsicDimensionAnalyzer:
         return ids
 
 
+@styled
 def plot_by_layer(ids: Dict[LayerKey, float], model_name: str = "", folder: Optional[str] = None,
                   show: bool = False) -> Optional[str]:
     """Intrinsic dimension against layer index, one line per stack."""
     if not ids:
         return None
-    fig = plt.figure(figsize=(12, 6))
+    fig = plt.figure(figsize=(6.4, 3.2))
     stacks: Dict[str, list] = {}
     for key, value in ids.items():
         stack, index, _ = layer_label(key)
         stacks.setdefault(stack, []).append((index, value))
     for (stack, points), marker in zip(sorted(stacks.items()), "osD^"):
         points.sort()
-        plt.plot([p[0] for p in points], [p[1] for p in points], marker=marker, linewidth=2, markersize=8,
-                 label=f"{stack} layers")
+        plt.plot([p[0] for p in points], [p[1] for p in points], marker=marker, label=f"{stack} layers")
         for x, y in points:
-            plt.annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=9)
+            plt.annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 6), ha="center", fontsize=7,
+                         color=MUTED)
     plt.xlabel("Layer index")
     plt.ylabel("Intrinsic dimension")
     plt.title(f"Intrinsic dimension by layer ({model_name})")
-    plt.grid(True, alpha=0.3)
     if len(stacks) > 1:
         plt.legend()
     return finish(fig, folder, f"{model_name}_id_by_layer", show)
 
 
+@styled
 def plot_distribution(ids: Dict[LayerKey, float], model_name: str = "", folder: Optional[str] = None,
                       show: bool = False) -> Optional[str]:
     """Histogram of the layers' intrinsic dimensions with mean and median."""
     if not ids:
         return None
     values = list(ids.values())
-    fig = plt.figure(figsize=(10, 6))
-    plt.hist(values, bins=min(15, len(values)), alpha=0.7, edgecolor="black")
-    plt.axvline(np.mean(values), color="red", linestyle="--", label=f"mean {np.mean(values):.1f}")
-    plt.axvline(np.median(values), color="green", linestyle="--", label=f"median {np.median(values):.1f}")
+    fig = plt.figure(figsize=(6.4, 3.2))
+    plt.hist(values, bins=min(15, len(values)), color=TRAINING, alpha=0.85, edgecolor="white")
+    plt.axvline(np.mean(values), color=INK, linestyle="-", lw=1, label=f"mean {np.mean(values):.1f}")
+    plt.axvline(np.median(values), color=MUTED, linestyle="--", lw=1, label=f"median {np.median(values):.1f}")
     plt.xlabel("Intrinsic dimension")
     plt.ylabel("Layers")
     plt.title(f"Distribution of intrinsic dimensions ({model_name})")
@@ -117,18 +120,18 @@ def plot_distribution(ids: Dict[LayerKey, float], model_name: str = "", folder: 
     return finish(fig, folder, f"{model_name}_id_distribution", show)
 
 
+@styled
 def plot_over_steps(history: Dict[int, Dict[LayerKey, float]], model_name: str = "", folder: Optional[str] = None,
                     show: bool = False) -> Optional[str]:
     """Mean intrinsic dimension over layers at every analysed training step."""
     if not history:
         return None
     steps = list(history)
-    fig = plt.figure(figsize=(10, 6))
-    plt.plot(steps, [average(history[s]) for s in steps], marker="o", linewidth=2, markersize=8, color="red")
+    fig = plt.figure(figsize=(6.4, 3.2))
+    plt.plot(steps, [average(history[s]) for s in steps], marker="o", color=TRAINING)
     plt.xlabel("Step")
     plt.ylabel("Mean intrinsic dimension")
     plt.title(f"Intrinsic dimension during training ({model_name})")
-    plt.grid(axis="y", alpha=0.3)
     return finish(fig, folder, f"{model_name}_final_id", show)
 
 

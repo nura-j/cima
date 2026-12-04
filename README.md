@@ -15,6 +15,7 @@ CIMA links the stages of a mechanistic interpretability study in one pipeline: i
 | `dynamics` | Intrinsic dimension, linguistic probes, the Hessian spectrum and output monitoring while a model trains | [dynamics](docs/dynamics.md) |
 | `custom_models` | Small TransformerLens models defined and trained on the generated pools, whose checkpoints go through the same filtering, discovery and analyses | [custom_models](docs/custom_models.md) |
 | `export` | Circuit and component records as OWL graphs in a store queried with SPARQL across models | [export](docs/export.md) |
+| `viz` | One figure style for the toolkit, and plots of filtering coverage, faithfulness by circuit size, circuit overlap and circuits over training | [viz](docs/viz.md) |
 
 `ilp` provides the circuit features and architectural signatures that `export` writes into the graphs ([ilp](docs/ilp.md)).
 
@@ -89,6 +90,10 @@ python -m export.scripts.export_owl --model pythia14m --merge
 python -m export.scripts.query_store load analysis/export
 python -m export.scripts.query_store query components --model pythia14m --kind AttentionHead --min_abs_dla 0.5
 ```
+
+## Demo notebook
+
+`notebooks/demo.ipynb` runs the case study of the paper, subject-verb agreement in Pythia-14M, through every module on a laptop CPU: it generates and filters the pairs, discovers and compares the circuits, analyses their components, optionally follows a custom model's circuit over training, and exports and queries the records. Its outputs go to `demo_run/`.
 
 ## Checks
 

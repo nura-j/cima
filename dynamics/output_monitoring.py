@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 import torch
 
+from viz.style import styled
+
 from .plotting import finish, output_dir, plt
 from .taggers import LABEL_SOURCES, get_tagger
 
@@ -85,6 +87,7 @@ class OutputMonitor:
                                             [tagger.tag_text(t) for t in reference_text])
         return result
 
+    @styled
     def plot_history(self, history: Dict[int, Dict], model_name: str = ""):
         """Accuracy per tag over steps, and a CSV of all values."""
         if not (self.config.save_visualizations and self.folder and history):
@@ -93,14 +96,14 @@ class OutputMonitor:
             data = {s: r[key] for s, r in history.items() if key in r}
             if not data:
                 continue
-            fig = plt.figure(figsize=(8, 4))
+            fig = plt.figure(figsize=(6.4, 3.0))
             for i, tag in enumerate(sorted({t for v in data.values() for t in v})):
                 steps = [s for s in sorted(data) if tag in data[s]]
-                plt.plot(steps, [data[s][tag] for s in steps], marker=marker, linewidth=2, markersize=6, label=tag)
+                plt.plot(steps, [data[s][tag] for s in steps], marker=marker, label=tag)
             plt.xlabel("Training step")
             plt.ylabel(f"{label} accuracy")
             plt.ylim(0, 1.1)
-            plt.legend(bbox_to_anchor=(1.05, 1), loc="upper left")
+            plt.legend(bbox_to_anchor=(1.02, 1), loc="upper left")
             finish(fig, self.folder, f"{model_name}_{key.split('_')[0]}_accuracy_evolution", self.config.show_plots)
         rows = [{"step": s, "analysis_type": key.split("_")[0], "category": tag, "accuracy": acc}
                 for s, r in history.items() for key in ("pos_accuracy", "semantic_accuracy")

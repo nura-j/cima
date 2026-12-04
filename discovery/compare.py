@@ -87,6 +87,13 @@ def edge_frequency(records: Dict[str, dict], k: Optional[int] = None) -> Dict[st
     return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
+def edge_presence(records: Dict[str, dict], k: Optional[int] = None) -> Dict[str, Dict[str, bool]]:
+    """{edge: {circuit key: whether the circuit contains the edge at budget k}} for every edge of
+    any of the circuits, the edges in most circuits first and the keys in sorted order."""
+    sets = {key: top_edges(rec, k) for key, rec in sorted(records.items())}
+    return {edge: {key: edge in s for key, s in sets.items()} for edge in edge_frequency(records, k)}
+
+
 def overlap_by_relation(records: Dict[str, dict], k: Optional[int] = None,
                         unit: str = "edges") -> Dict[str, List[float]]:
     """Pairwise overlaps grouped by how the two circuits relate: same task and framing (found on

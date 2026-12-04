@@ -165,7 +165,7 @@ The check passes on CPU. On Apple MPS, attributions drift after evaluations, and
 
 ```python
 from discovery import load_records, faithfulness_curves, overlap_by_relation, overlap_by_framing
-from discovery import shared_edges, edge_frequency, accuracy_vs_faithfulness
+from discovery import shared_edges, edge_frequency, edge_presence, accuracy_vs_faithfulness
 
 recs = load_records("./analysis/pythia14m_multi/results")
 faithfulness_curves(recs, by="task")        # {task: {budget: [q25, median, q75]}}
@@ -176,6 +176,7 @@ overlap_by_framing(recs, "sva", k=40)        # {framing: {framing: mean overlap}
 overlap_by_framing(recs, "sva", k=40, unit="nodes")   # the same on components (heads and MLPs)
 shared_edges({k: r for k, r in recs.items() if k.startswith("sva_")}, k=40)
 edge_frequency(recs, k=40)                   # {edge: number of circuits that contain it}
+edge_presence(recs, k=40)                    # {edge: {circuit: whether it contains the edge}}
 accuracy_vs_faithfulness(recs, coverage, k=40)  # share of valid pairs the model gets right
                                                  # against faithfulness at k, with Spearman's rho
 ```
