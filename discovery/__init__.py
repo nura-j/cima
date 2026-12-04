@@ -1,5 +1,6 @@
-from .compare import (accuracy_vs_faithfulness, edge_overlap, faithfulness_curves, overlap_by_framing,
-                      overlap_by_relation, shared_edges, top_edges)
+from .compare import (accuracy_vs_faithfulness, edge_frequency, edge_overlap, faithfulness_curves,
+                      overlap_by_framing, overlap_by_relation, shared_edges, top_edges, top_nodes,
+                      transfer_by_framing)
 from .config import DiscoveryConfig
 from .kstar import (choose_kstar, contrast_valid, derive_pool, median_curve, records_with_sweep,
                     select_kstar, trim_circuit)
@@ -8,6 +9,7 @@ from .records import (circuit_record, graph_to_dict, load_records, reconstruct_g
                       write_record)
 from .runner import CircuitDiscovery, split_files
 from .tasks import TASKS, TASK_NAMES, Task, get_task, select_tasks
+from .transfer import transfer_faithfulness
 
 __all__ = [
     'CircuitDiscovery',
@@ -44,4 +46,8 @@ __all__ = [
     'overlap_by_framing',
     'faithfulness_curves',
     'accuracy_vs_faithfulness',
+    'top_nodes',
+    'edge_frequency',
+    'transfer_faithfulness',
+    'transfer_by_framing',
 ]

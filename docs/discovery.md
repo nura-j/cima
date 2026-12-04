@@ -165,7 +165,7 @@ The check passes on CPU. On Apple MPS, attributions drift after evaluations, and
 
 ```python
 from discovery import load_records, faithfulness_curves, overlap_by_relation, overlap_by_framing
-from discovery import shared_edges, accuracy_vs_faithfulness
+from discovery import shared_edges, edge_frequency, accuracy_vs_faithfulness
 
 recs = load_records("./analysis/pythia14m_multi/results")
 faithfulness_curves(recs, by="task")        # {task: {budget: [q25, median, q75]}}
@@ -173,12 +173,27 @@ overlap_by_relation(recs, k=40)              # Jaccard overlaps of circuit pairs
                                              # framing (other splits), same task in another
                                              # framing, or another task
 overlap_by_framing(recs, "sva", k=40)        # {framing: {framing: mean overlap}} for one task
+overlap_by_framing(recs, "sva", k=40, unit="nodes")   # the same on components (heads and MLPs)
 shared_edges({k: r for k, r in recs.items() if k.startswith("sva_")}, k=40)
+edge_frequency(recs, k=40)                   # {edge: number of circuits that contain it}
 accuracy_vs_faithfulness(recs, coverage, k=40)  # share of valid pairs the model gets right
                                                  # against faithfulness at k, with Spearman's rho
 ```
 
-`coverage` is the `coverage` block of the filter's `coverage.json`. `top_edges`, `jaccard` and `edge_overlap` (every pair of circuits) are also in `discovery.compare`.
+The overlap of two circuits is the Jaccard index of their edge sets, |A ∩ B| / |A ∪ B|, or with `unit="nodes"` of their component sets, without the input and the logits that every circuit has. `coverage` is the `coverage` block of the filter's `coverage.json`. `top_edges`, `top_nodes`, `jaccard` and `edge_overlap` (every pair of circuits) are also in `discovery.compare`.
+
+Overlap compares the structure of circuits; `transfer_faithfulness` compares what they do. It runs every circuit on the pairs of every other split, with the edges outside the circuit patched as in discovery, and returns its faithfulness there:
+
+```python
+from discovery import load_model, transfer_by_framing, transfer_faithfulness
+
+model = load_model("EleutherAI/pythia-14m", "cpu")
+sva = {k: r for k, r in load_records("./analysis/pythia14m-k40_multi/results").items() if k.startswith("sva_")}
+scores = transfer_faithfulness(model, sva, "./analysis/pythia14m/splits_variants")
+transfer_by_framing(scores, task="sva")      # {circuit framing: {pairs framing: mean faithfulness}}
+```
+
+The split of a circuit's key is its pair file, `<splits_dir>/<key>.csv`. A circuit is not run on its own split, so the diagonal of `transfer_by_framing` is measured on held-out pairs of the same framing.
 
 ## CPU and GPU
 
