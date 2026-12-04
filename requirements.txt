@@ -1,0 +1,41 @@
+# Python 3.11. Install with: pip install -r requirements.txt
+
+# Numerics and data
+numpy==1.26.4
+scipy==1.15.3
+pandas==2.3.0
+scikit-learn==1.7.0
+networkx==3.5
+
+# Models and circuit discovery
+torch==2.7.1
+transformers==4.52.4
+transformer-lens==2.16.1
+einops==0.8.1
+tqdm==4.67.1
+# Required by transformer-lens; newer releases need NumPy 2
+datasets==4.0.0
+pyarrow==20.0.0
+
+# Prompt generation and token-role labels
+spacy==3.8.7
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+
+# Figures and export
+matplotlib==3.10.5
+pillow==11.2.1
+rdflib==7.2.1
+pyoxigraph==0.5.13
+
+# Training dynamics (dynamics)
+scikit-dimension==0.3.4
+nltk==3.9.1
+# ABSynth corpora (dynamics.data.generate_corpus); seaborn is its plotting dependency
+absynth @ git+https://github.com/nura-j/ABSynth_dataset.git@b37754badaf6801775aea8d45bd9fb6f9a60cf87
+seaborn==0.13.2
+# Optional: Weights & Biases logging during training
+#   pip install wandb
+
+# Optional: circuit graph images (eap.graph) also need Graphviz and pygraphviz.
+# environment.yml installs both; with pip, install Graphviz first, then
+#   pip install pygraphviz==1.14

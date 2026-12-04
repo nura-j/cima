@@ -1,0 +1,21 @@
+# Edges present in every circuit of a task, for each model and task.
+PREFIX mechint: <http://purl.org/mechint#>
+SELECT ?model ?task ?source ?target ?port ?total WHERE {
+    {
+        SELECT ?model ?task (COUNT(DISTINCT ?c) AS ?total) WHERE {
+            ?c a mechint:Circuit ; mechint:fromModel/mechint:modelName ?model ;
+               mechint:forTask/mechint:taskName ?task .
+        } GROUP BY ?model ?task
+    }
+    {
+        SELECT ?model ?task ?source ?target ?port (COUNT(DISTINCT ?circuit) AS ?n) WHERE {
+            ?circuit mechint:fromModel/mechint:modelName ?model ;
+                     mechint:forTask/mechint:taskName ?task ;
+                     mechint:hasMemberEdge ?e .
+            ?e mechint:hasSource/mechint:address ?source ;
+               mechint:hasTarget/mechint:address ?target .
+            OPTIONAL { ?e mechint:port ?port }
+        } GROUP BY ?model ?task ?source ?target ?port
+    }
+    FILTER(?n = ?total)
+} ORDER BY ?model ?task ?source ?target

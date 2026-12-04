@@ -1,0 +1,13 @@
+# Heads of agreement circuits, in any model, that put at least half of their
+# attention on the subject's head noun, with their direct logit attribution.
+PREFIX mechint: <http://purl.org/mechint#>
+SELECT ?model ?circuit ?head ?weight ?dla WHERE {
+    ?circuit a mechint:AgreementCircuit ;
+             mechint:fromModel/mechint:modelName ?model ;
+             mechint:hasComponent ?c .
+    ?c a mechint:AttentionHead ; mechint:address ?head ;
+       mechint:hasTaskRoleWeight ?rw .
+    ?rw mechint:role "head_noun" ; mechint:weight ?weight .
+    OPTIONAL { ?c mechint:dlaScore ?dla }
+    FILTER(?weight >= 0.5)
+} ORDER BY ?model DESC(?weight)
