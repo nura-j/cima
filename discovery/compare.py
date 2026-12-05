@@ -2,7 +2,9 @@
 
 Records are keyed <task>_<framing>_s<split>, as discovery writes them, and each holds the
 circuit's scored edges and, with a sweep, its faithfulness at every budget. A circuit at
-budget k is the k edges of largest |score| (top-k circuits are nested).
+budget k is the k edges of largest |score| (top-k circuits are nested). Besides the comparisons,
+faithfulness_area and circuit_composition summarise one circuit, and group_values groups such
+per-circuit values by task or framing.
 """
 
 import itertools
@@ -51,6 +53,11 @@ def shared_edges(records: Dict[str, dict], k: Optional[int] = None) -> Set[str]:
     return set.intersection(*sets) if sets else set()
 
 
+def _sweep(record: dict) -> dict:
+    """The record's faithfulness at every budget of its sweep, {budget: {'faithfulness': ...}}."""
+    return ((record.get("layer1") or {}).get("metrics") or {}).get("k_sweep") or {}
+
+
 def faithfulness_curves(records: Dict[str, dict], by: Optional[str] = "task",
                         quantiles: Sequence[float] = (0.25, 0.5, 0.75)) -> Dict[str, Dict[int, List[float]]]:
     """{group: {budget: [quantiles of faithfulness]}} over the circuits of each group.
@@ -59,7 +66,7 @@ def faithfulness_curves(records: Dict[str, dict], by: Optional[str] = "task",
     """
     groups: Dict[str, Dict[int, list]] = {}
     for key, rec in records.items():
-        sweep = ((rec.get("layer1") or {}).get("metrics") or {}).get("k_sweep")
+        sweep = _sweep(rec)
         if not sweep:
             continue
         task, framing, _ = parse_key(key)
@@ -92,6 +99,79 @@ def edge_presence(records: Dict[str, dict], k: Optional[int] = None) -> Dict[str
     any of the circuits, the edges in most circuits first and the keys in sorted order."""
     sets = {key: top_edges(rec, k) for key, rec in sorted(records.items())}
     return {edge: {key: edge in s for key, s in sets.items()} for edge in edge_frequency(records, k)}
+
+
+def _area(x: np.ndarray, y: np.ndarray) -> float:
+    return float(np.sum((y[1:] + y[:-1]) / 2 * np.diff(x)))
+
+
+def faithfulness_area(record: dict, scale: str = "log") -> Dict[str, float]:
+    """Area under the circuit's faithfulness curve over the budgets of its sweep, with the budget
+    axis rescaled to [0, 1] (on a log scale by default, or scale='linear'). 'area' is 1 for a
+    circuit that recovers the full model at every budget; 'distance', the area between the curve
+    and 1, is 0 for it and also counts faithfulness above 1. A single budget gives its own values;
+    a record without a sweep gives NaN. Compare areas only between records of the same budgets."""
+    if scale not in ("log", "linear"):
+        raise ValueError("scale must be 'log' or 'linear'")
+    points = sorted((int(k), float(v["faithfulness"])) for k, v in _sweep(record).items()
+                    if v.get("faithfulness") is not None)
+    if not points:
+        return {"area": float("nan"), "distance": float("nan")}
+    k = np.array([p[0] for p in points], dtype=float)
+    f = np.array([p[1] for p in points])
+    if len(k) == 1:
+        return {"area": float(f[0]), "distance": float(abs(1 - f[0]))}
+    x = np.log(k) if scale == "log" else k
+    x = (x - x[0]) / (x[-1] - x[0])
+    return {"area": _area(x, f), "distance": _area(x, np.abs(1 - f))}
+
+
+def _component(name: str) -> Tuple[str, int]:
+    """('head' | 'mlp' | name, layer) of a node name such as a5.h2<v>, m3, input or logits."""
+    name = re.sub(r"<[qkv]>$", "", name)
+    m = re.fullmatch(r"a(\d+)\.h\d+", name)
+    if m:
+        return "head", int(m.group(1))
+    m = re.fullmatch(r"m(\d+)", name)
+    return ("mlp", int(m.group(1))) if m else (name, -1)
+
+
+def circuit_composition(record: dict, k: Optional[int] = None) -> Dict[str, int]:
+    """What the circuit's k edges of largest |score| join: its edges, components (heads and
+    MLPs, without the input and the logits), heads and MLPs, the first and last layer of its
+    components (-1 without any), and its edges by where they end (into a head's query, key or
+    value, into an MLP or into the logits) and by whether they leave the input."""
+    names = top_edges(record, k)
+    edges = [e for e in record["layer1"]["circuit"]["edges"] if e["name"] in names]
+    kinds = {}
+    for e in edges:
+        for n in (e["source"], e["target"]):
+            kind, layer = _component(n)
+            if kind in ("head", "mlp"):
+                kinds[re.sub(r"<[qkv]>$", "", n)] = (kind, layer)
+    layers = [layer for _, layer in kinds.values()]
+    port = Counter(m.group(1) for m in (re.search(r"<([qkv])>$", e["name"]) for e in edges) if m)
+    return {"edges": len(edges), "components": len(kinds),
+            "heads": sum(kind == "head" for kind, _ in kinds.values()),
+            "mlps": sum(kind == "mlp" for kind, _ in kinds.values()),
+            "first_layer": min(layers, default=-1), "last_layer": max(layers, default=-1),
+            "into_q": port["q"], "into_k": port["k"], "into_v": port["v"],
+            "into_mlp": sum(_component(e["target"])[0] == "mlp" for e in edges),
+            "into_logits": sum(e["target"] == "logits" for e in edges),
+            "from_input": sum(e["source"] == "input" for e in edges)}
+
+
+def group_values(values: Dict[str, float], by: str = "task") -> Dict[str, List[float]]:
+    """Per-circuit values, {record key: value} (e.g. each circuit's faithfulness_area), as
+    {task or framing: [values]}, sorted by group, with NaN left out."""
+    if by not in ("task", "framing"):
+        raise ValueError("by must be 'task' or 'framing'")
+    out: Dict[str, List[float]] = {}
+    for key, v in sorted(values.items()):
+        task, framing, _ = parse_key(key)
+        if v is not None and v == v:
+            out.setdefault(task if by == "task" else framing, []).append(float(v))
+    return dict(sorted(out.items()))
 
 
 def overlap_by_relation(records: Dict[str, dict], k: Optional[int] = None,
@@ -165,7 +245,7 @@ def accuracy_vs_faithfulness(records: Dict[str, dict], coverage: Dict[str, dict]
         task, framing, _ = parse_key(key)
         cov = coverage.get(f"{task}_{framing}") or {}
         total = cov.get("n_single_token" if of == "valid" else "n_raw")
-        sweep = ((rec.get("layer1") or {}).get("metrics") or {}).get("k_sweep") or {}
+        sweep = _sweep(rec)
         if not total or str(k) not in sweep:
             continue
         rows.append((key, cov["n_both_correct"] / total, sweep[str(k)]["faithfulness"]))

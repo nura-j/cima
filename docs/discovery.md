@@ -196,6 +196,20 @@ transfer_by_framing(scores, task="sva")      # {circuit framing: {pairs framing:
 
 The split of a circuit's key is its pair file, `<splits_dir>/<key>.csv`. A circuit is not run on its own split, so the diagonal of `transfer_by_framing` is measured on held-out pairs of the same framing.
 
+Two summaries describe one circuit from its record, with no model run:
+
+```python
+from discovery import circuit_composition, faithfulness_area, group_values
+
+faithfulness_area(recs["sva_v1_s0"])        # {'area': 0.64, 'distance': 0.36}
+circuit_composition(recs["sva_v1_s0"], k=40)
+# {'edges': 40, 'components': 14, 'heads': 8, 'mlps': 6, 'first_layer': 0, 'last_layer': 5,
+#  'into_q': 1, 'into_k': 0, 'into_v': 12, 'into_mlp': 19, 'into_logits': 8, 'from_input': 3}
+areas = group_values({key: faithfulness_area(r)["area"] for key, r in recs.items()}, by="task")
+```
+
+`faithfulness_area` is the area under the circuit's faithfulness curve over the budgets of its sweep, with the budget axis rescaled to [0, 1] (log scale by default, `scale="linear"` for a linear one): 1 for a circuit that recovers the full model at every budget. `distance` is the area between the curve and 1, which also counts faithfulness above 1. The area summarises a circuit over all sizes, with no choice of `k*`; compare it only between records swept over the same budgets. `circuit_composition` counts what the circuit's `k` edges join: components, heads and MLPs, the layers they span, and the edges by where they end (a head's query, key or value, an MLP, the logits) and by whether they leave the input. `group_values` groups any such per-circuit value by task or framing, for `viz.plot_by_group`.
+
 ## CPU and GPU
 
 Discovery on CPU and on GPU gives the same circuits up to small numerical differences. On five Pythia-14M circuits, the nodes and edges agree, the edge scores and performance values differ by less than 6e-3 and faithfulness by less than 4e-5; two edges with nearly equal scores can swap places in the edge list.
