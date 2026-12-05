@@ -1,6 +1,6 @@
-from .compare import (accuracy_vs_faithfulness, edge_frequency, edge_overlap, edge_presence,
-                      faithfulness_curves, overlap_by_framing, overlap_by_relation, shared_edges, top_edges,
-                      top_nodes, transfer_by_framing)
+from .compare import (accuracy_vs_faithfulness, circuit_composition, edge_frequency, edge_overlap,
+                      edge_presence, faithfulness_area, faithfulness_curves, group_values, overlap_by_framing,
+                      overlap_by_relation, shared_edges, top_edges, top_nodes, transfer_by_framing)
 from .config import DiscoveryConfig
 from .kstar import (choose_kstar, contrast_valid, derive_pool, median_curve, records_with_sweep,
                     select_kstar, trim_circuit)
@@ -51,4 +51,7 @@ __all__ = [
     'edge_presence',
     'transfer_faithfulness',
     'transfer_by_framing',
+    'faithfulness_area',
+    'circuit_composition',
+    'group_values',
 ]

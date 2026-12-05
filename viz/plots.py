@@ -1,9 +1,9 @@
-"""Plots of the steps before component analysis: filtering, circuit size, circuit overlap
-and circuits over training checkpoints. Each takes the data the toolkit returns or stores."""
+"""Plots of the steps before component analysis: filtering, circuit size, circuit overlap,
+per-circuit values by group and circuits over training checkpoints. Each takes the data the toolkit returns or stores."""
 
 import itertools
 import re
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from matplotlib.ticker import MaxNLocator
@@ -111,8 +111,11 @@ def _kept_breakdown(pools, names, kept, shares, y, path, title):
     ax.grid(False)
     ax.spines["left"].set_visible(False)
     ax.set_xlabel("pairs")
-    ax.legend(loc="upper left", bbox_to_anchor=(-0.12, -0.62), ncol=2, handlelength=0.8, handletextpad=0.4,
-              columnspacing=0.6, borderaxespad=0.0)
+    # below the x label at any figure size: the gap is set in font sizes, not in axes fractions
+    from matplotlib.transforms import ScaledTranslation
+    below = ScaledTranslation(0, -3.0 * plt.rcParams["font.size"] / 72, fig.dpi_scale_trans)
+    ax.legend(loc="upper left", bbox_to_anchor=(-0.12, 0.0), bbox_transform=ax.transAxes + below, ncol=2,
+              handlelength=0.8, handletextpad=0.4, columnspacing=0.6, borderaxespad=0.0)
     titled(ax, title)
     return finish(fig, path)
 
@@ -471,6 +474,38 @@ def plot_overlap_by_relation(groups: Dict[str, List[float]], path: Optional[str]
                   [f"{n.replace(', ', ',' + chr(10))}\n(n = {len(groups[n])})" for n in names])
     ax.set_ylim(0, 1)
     ax.set_ylabel("edge overlap")
+    titled(ax, title)
+    return finish(fig, path)
+
+
+@styled
+def plot_by_group(values: Dict[str, List[float]], path: Optional[str] = None, title: Optional[str] = None,
+                  ylabel: str = "", order: Optional[Sequence[str]] = None, labels: Optional[Dict[str, str]] = None,
+                  ref: Optional[float] = None, ylim: Optional[Tuple[float, float]] = None):
+    """One column of points per group, one point per circuit, with the median as a bar.
+
+    values: {group: [values]}, e.g. discovery.group_values({key: faithfulness_area(record)['area']},
+    by='task'). order: the groups to draw, in this order; labels: their names on the axis; ref: a
+    dashed reference line (e.g. tau); ylim: the range of the values axis.
+    """
+    names = [g for g in (order or values) if values.get(g)]
+    if not names:
+        return None
+    fig, ax = plt.subplots(figsize=figure_size((1.0 + 0.45 * len(names), 2.6)))
+    rng = np.random.default_rng(0)
+    for i, g in enumerate(names):
+        v = np.asarray(values[g], dtype=float)
+        ax.scatter(i + rng.uniform(-0.12, 0.12, len(v)), v, s=12, color=DATA, alpha=0.55, lw=0, zorder=2)
+        ax.plot([i - 0.25, i + 0.25], [np.median(v)] * 2, color=INK, lw=1.6, zorder=3, solid_capstyle="butt")
+    if ref is not None:
+        ax.axhline(ref, color=MUTED, ls="--", lw=0.8, zorder=1)
+    ticks = [(labels or {}).get(g, g) for g in names]
+    turn = len(names) > 5 or max(len(t) for t in ticks) > 8
+    ax.set_xticks(range(len(names)), ticks, rotation=45 if turn else 0, ha="right" if turn else "center")
+    ax.set_xlim(-0.6, len(names) - 0.4)
+    if ylim is not None:
+        ax.set_ylim(*ylim)
+    ax.set_ylabel(ylabel)
     titled(ax, title)
     return finish(fig, path)
 
