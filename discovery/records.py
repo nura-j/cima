@@ -10,13 +10,16 @@
                  "metrics": {faithfulness, ..., k_sweep, acdc, AccT, DeltaT},
                  "validation": {epsilon_minimal, permutation_pvalue,
                                 statistically_significant}},
+      "inputs": {pairs_file, sha256, n_pairs, pairs, settings},   # null if not given
       "layer2": null,   # written by the CFS stage
       "layer3": null,   # written by the ILP stage
     }
 """
 
+import csv
 import datetime
 import glob
+import hashlib
 import json
 import os
 from typing import Any, Dict, Optional
@@ -29,6 +32,8 @@ METRIC_KEYS = (
     "num_nodes_in_circuit", "num_edges_in_circuit", "k_sweep", "contrast_gap", "contrast_valid",
     "acdc",
 )
+
+PAIR_COLUMNS = ("clean", "corrupted", "target_word", "incorrect_word", "correct_idx", "incorrect_idx")
 
 
 def timestamp() -> str:
@@ -93,9 +98,26 @@ def graph_to_dict(graph) -> Dict[str, Any]:
             "nodes": nodes, "edges": edges}
 
 
+def discovery_inputs(pairs_path: str, settings: Dict[str, Any]) -> Dict[str, Any]:
+    """The prompt pairs of a split file, with its path and SHA-256, and the discovery settings."""
+    with open(pairs_path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    with open(pairs_path, newline="", encoding="utf-8") as f:
+        pairs = [{c: row[c] for c in PAIR_COLUMNS if c in row} for row in csv.DictReader(f)]
+    for pair in pairs:
+        for c in ("correct_idx", "incorrect_idx"):
+            pair[c] = int(float(pair[c]))   # "619" or "619.0"
+    return {"pairs_file": pairs_path, "sha256": digest, "n_pairs": len(pairs), "pairs": pairs,
+            "settings": to_json_safe(settings)}
+
+
 def circuit_record(task: Task, model_name: str, results: Dict[str, Any], graph,
-                   owl_path: Optional[str] = None, step: int = 0) -> Dict[str, Any]:
-    """Record for one discovered circuit; layer2 and layer3 start empty."""
+                   owl_path: Optional[str] = None, step: int = 0,
+                   inputs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Record for one discovered circuit; layer2 and layer3 start empty.
+
+    inputs: what the circuit was discovered on, from discovery_inputs.
+    """
     safe = to_json_safe(results)
     now = timestamp()
     labels = {"operation_type": task.operation_type, "logical_category": task.logical_category}
@@ -104,7 +126,7 @@ def circuit_record(task: Task, model_name: str, results: Dict[str, Any], graph,
     # Full model minus empty graph.
     metrics["DeltaT"] = safe.get("baseline_performance", 0.0) - safe.get("ablated_performance", 0.0)
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "timestamp": now,
         "meta": {"task": task.name, "task_family": task.family, "role": task.role,
                  "model_name": model_name, "owl_path": owl_path,
@@ -117,6 +139,7 @@ def circuit_record(task: Task, model_name: str, results: Dict[str, Any], graph,
         "layer1": {"circuit": graph_to_dict(graph), "metrics": metrics,
                    "validation": {k: safe.get(k) for k in (
                        "epsilon_minimal", "permutation_pvalue", "statistically_significant")}},
+        "inputs": inputs,
         "layer2": None,
         "layer3": None,
     }

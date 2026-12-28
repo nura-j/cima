@@ -110,6 +110,35 @@ FactualVariantConfig.all_attributes()   # Country, Continent and Language
 
 The raw pools also carry the `template` of each row. Factual recall is filtered like the semantic roles and IOI (below).
 
+### CausalGym
+
+```bash
+python -m data_generation.scripts.generate_variants --tasks causalgym --out ./data/variants
+python -m data_generation.scripts.generate_variants --tasks causalgym --out ./data/variants \
+    --causalgym_tasks agreement npi filler_gap
+```
+
+The CausalGym pools come from the CausalGym suites (Arora et al., 2024; MIT licence), which turn SyntaxGym test suites into pairs of prompts that differ in one cue and predict different next tokens. The `train`, `dev` and `test` files are read from `--causalgym_dir/<split>.json`; a missing file is downloaded from the Hugging Face Hub at a fixed revision (`CausalGymConfig.revision`, by default `CAUSALGYM_REVISION`; `None` follows the latest). Each of the 29 CausalGym tasks is one pool task, `cg_<task>` (discovery task `CG_<task>`), with one variant, `v1`: the template of the suite. `--causalgym_tasks` takes task names or the families below (default: every family); `--causalgym_splits` chooses the CausalGym splits whose rows are pooled (default: all three), and `--n_causalgym` caps the rows per task.
+
+| Family | CausalGym tasks | Example (clean / corrupted → target / alternative) |
+| --- | --- | --- |
+| `agreement` | `agr_gender`, `agr_sv_num_{subj-relc,obj-relc,pp}`, `agr_refl_num_{subj-relc,obj-relc,pp}` | "The managers that injured the pilot" / "The customer that injured the pilot" → are / has |
+| `npi` | `npi_any_{subj-relc,obj-relc}`, `npi_ever_{subj-relc,obj-relc}` | "No customer that liked the teachers has failed" / "The customer that ..." → any / some |
+| `garden_path` | `garden_mvrr`, `garden_mvrr_mod`, `garden_npz_obj`, `garden_npz_obj_mod`, `garden_npz_v-trans`, `garden_npz_v-trans_mod` | "When the class asked, the woman" / "When the class asked the woman" → was / for |
+| `subordination` | `gss_subord`, `gss_subord_{subj-relc,obj-relc,pp}` | "Before the lawyers did not like the material" / "The lawyers did not like the material" → they / . |
+| `cleft` | `cleft`, `cleft_mod` | "What the people accused was" / "What the people did was" → for / make |
+| `filler_gap` | `filler_gap_{embed_3,embed_4,hierarchy,obj,pp,subj}` | "I do not know that the restaurant prepared" / "I do not know what the restaurant prepared" → him / . |
+
+A pair joins the base and source spans of one CausalGym row (without the leading `<|endoftext|>`) as the clean and the corrupted prompt; the target and the alternative are the base and source labels, and `target_role` is the base class (`plural`, `he`, `wh`, ...). Some labels follow a space and some do not (" by" against "."); the pools record this per answer in `target_space` and `foil_space`, which the filter reads in place of `answer_space`. Every task has 600 rows (400 train, 100 dev, 100 test), 17,400 in all (pool id `daf5e66d60a0` for the 29 tasks). In eight tasks the two prompts of every pair differ in token count: `garden_mvrr` and `garden_mvrr_mod` ("who was bought" against "bought"), `garden_npz_obj` and `garden_npz_obj_mod` (a comma) and the four `gss_subord` tasks ("Before"). The default token-count check of the filter therefore removes all their pairs (with the Pythia tokenizer); filter them with `--allow_unequal_length` and discover their circuits with `EAP-IG-inputs-vary-length`.
+
+```python
+from data_generation.causalgym import CausalGymConfig, CausalGymGenerator
+
+generator = CausalGymGenerator(CausalGymConfig(tasks=["agreement", "filler_gap_obj"]))
+pools = generator.generate()        # {"cg_agr_gender": {"v1": DataFrame}, ...}
+generator.stats                     # rows and pairs with unequal word counts, per task
+```
+
 ### Semantic-role variants
 
 The role sentences are new, but every contrast in them was validated by a model. They are mined from role-cross pairs that a model has already answered correctly, so they take two earlier steps, described in [generation.md](generation.md) and [filtering.md](filtering.md):

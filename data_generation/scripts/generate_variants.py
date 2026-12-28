@@ -7,7 +7,8 @@ The default task families need no prior step: IOI (992 rows per variant) and
 greater-than (960) are generated from templates, subject-verb agreement from
 BLiMP minimal pairs (downloaded into --blimp_dir) and factual recall from the
 RAVEL prompts of MIB (downloaded into --ravel_dir; one task per attribute in
---factual_attributes). The eight semantic roles (--tasks roles) are mined
+--factual_attributes). The CausalGym suites (--tasks causalgym, downloaded into
+--causalgym_dir) give one pool per CausalGym task, cg_<task>, with one variant. The eight semantic roles (--tasks roles) are mined
 from filtered role-cross pairs, so they need generate_dataset and
 filter_dataset first, and spaCy's en_core_web_sm:
     python -m data_generation.scripts.generate_variants --tasks roles \\
@@ -17,6 +18,7 @@ The script prints the pool id, a hash of every file in the pool folder.
 
 import argparse
 
+from ..causalgym import CAUSALGYM_FAMILIES, CausalGymConfig, CausalGymGenerator
 from ..factual import ATTRIBUTES, FactualVariantConfig, FactualVariantGenerator
 from ..ioi import IOIVariantConfig, IOIVariantGenerator
 from ..numbers import GreaterThanVariantConfig, GreaterThanVariantGenerator
@@ -31,7 +33,7 @@ def main():
     ap.add_argument("--source_dirs", nargs="+", default=None,
                     help="Folders with <Role>/both_correct/prompts.csv from filter_dataset (default: ./data/semroles_filtered)")
     ap.add_argument("--tasks", nargs="+", default=["ioi", "greaterthan", "sva", "factual"],
-                    choices=["roles", "ioi", "greaterthan", "sva", "factual"],
+                    choices=["roles", "ioi", "greaterthan", "sva", "factual", "causalgym"],
                     help="Task families to generate (default: ioi, greaterthan, sva, factual)")
     ap.add_argument("--roles", nargs="*", default=None, help=f"Subset of {ROLES}")
     ap.add_argument("--seed", type=int, default=42)
@@ -43,6 +45,13 @@ def main():
     ap.add_argument("--factual_attributes", nargs="+", default=["Country"], choices=ATTRIBUTES,
                     help="Attributes for --tasks factual, one task each (default: Country)")
     ap.add_argument("--n_factual", type=int, default=1000, help="Factual recall rows per attribute and variant")
+    ap.add_argument("--causalgym_dir", default="./data/causalgym", help="CausalGym split files for --tasks causalgym")
+    ap.add_argument("--causalgym_tasks", nargs="+", default=list(CAUSALGYM_FAMILIES),
+                    help=f"CausalGym tasks or families for --tasks causalgym (default: all families: "
+                         f"{', '.join(CAUSALGYM_FAMILIES)})")
+    ap.add_argument("--causalgym_splits", nargs="+", default=["train", "dev", "test"], choices=["train", "dev", "test"],
+                    help="CausalGym splits whose rows are pooled (default: all)")
+    ap.add_argument("--n_causalgym", type=int, default=None, help="CausalGym rows per task (default: all)")
     args = ap.parse_args()
 
     tasks = {}
@@ -75,6 +84,14 @@ def main():
         for task, per_variant in generator.stats.items():
             for vkey, counts in per_variant.items():
                 print(f"  {task} {vkey}: {counts}")
+
+    if "causalgym" in args.tasks:
+        generator = CausalGymGenerator(CausalGymConfig(
+            data_dir=args.causalgym_dir, tasks=args.causalgym_tasks, splits=args.causalgym_splits,
+            n_rows=args.n_causalgym))
+        tasks.update(generator.generate())
+        for task, counts in generator.stats.items():
+            print(f"  {task}: {counts}")
 
     total = write_pool(tasks, args.out)
     pid = pool_id(args.out)

@@ -108,6 +108,7 @@ A task reads the split files whose stem is its lower-cased name with the variant
 | Location, Time, Path, Beneficiary, Goal, Instrument, Source, Topic | SemanticRoles | binding | ROLE |
 | SVA | SVA | agreement | none |
 | Factual_Country, Factual_Continent, Factual_Language | Factual | recall | none |
+| CG_\<task\> for the 29 CausalGym tasks (`CG_agr_sv_num_pp`, `CG_filler_gap_obj`, ...) | CausalGym | the CausalGym family: agreement, npi, garden_path, subordination, cleft, filler_gap | none |
 
 The operation type and logical category are labels stored with each record for the later stages. A new task is one more `Task(name, family, role)` in `discovery/tasks.py`, whose lower-cased name matches its split files.
 
@@ -122,6 +123,7 @@ Each record is a JSON file:
 | `layer1.circuit` | `nodes` (`name`, `layer`, `type`: `attn` or `mlp`, sorted by layer) and `edges` (`name`, `source`, `target`, `score`, sorted by score), with counts, `n_layers` and `n_heads` |
 | `layer1.metrics` | The [EAP results](eap.md) (`faithfulness`, `baseline_performance`, `circuit_performance`, `ablated_performance`, `k_sweep`, sizes), `acdc` for ACDC, `AccT` (circuit performance) and `DeltaT` (full model minus empty graph) |
 | `layer1.validation` | Epsilon-minimality and permutation p-value (`null` unless `compute_validation` is set) |
+| `inputs` | The prompt `pairs` (texts, answers and answer token ids) with `n_pairs`, the split file they come from (`pairs_file`) and its SHA-256, and the discovery `settings` (model, method, intervention, budgets, `ig_steps`, `acdc_threshold`, batch size, dtype); absent in records of schema 1.0 |
 | `layer2`, `layer3` | `null`; filled by the CFS and ILP stages and kept when a circuit is discovered again |
 
 The circuit's node list leaves out the `logits` node, while edges into `logits` are kept.
@@ -133,7 +135,7 @@ records = load_records("./analysis/pythia1b_multi/results")   # {"goal_v1_s0": {
 graph = reconstruct_graph(model, records["goal_v1_s0"])        # or the path of a record
 ```
 
-`reconstruct_graph` builds the model's EAP graph with the stored nodes and edges switched on and the stored edge scores, ready for `eap.evaluate_graph`. `circuit_record(task, model_name, results, graph)` and `write_record(record, path)` write a record for a circuit discovered with `eap` directly.
+`reconstruct_graph` builds the model's EAP graph with the stored nodes and edges switched on and the stored edge scores, ready for `eap.evaluate_graph`. `circuit_record(task, model_name, results, graph)` and `write_record(record, path)` write a record for a circuit discovered with `eap` directly; pass `inputs=discovery_inputs(pairs_path, settings)` to store its prompts and settings. In a trimmed record, `inputs.settings.top_k` is the budget of the discovery run.
 
 ## Choosing k*
 

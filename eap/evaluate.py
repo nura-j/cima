@@ -7,13 +7,13 @@ from transformer_lens import HookedTransformer
 from tqdm import tqdm
 from einops import einsum
 
-from .utils import tokenize_plus, make_hooks_and_matrices, compute_mean_activations
+from .utils import tokenize_plus, make_hooks_and_matrices, compute_mean_activations, mean_ablation
 from .graph import Graph, AttentionNode
 
 
 def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoader,
                    metrics: Union[Callable[[Tensor], Tensor], List[Callable[[Tensor], Tensor]]],
-                   quiet=False, intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching',
+                   quiet=False, intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                    intervention_dataloader: Optional[DataLoader] = None, skip_clean: bool = True,
                    track_last_token_only: bool = False) -> Union[
     torch.Tensor, List[torch.Tensor]]:
@@ -38,15 +38,13 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
     if model.cfg.n_key_value_heads is not None:
         assert model.cfg.ungroup_grouped_query_attention, "Model must be configured to ungroup grouped attention (model.cfg.ungroup_grouped_attention)"
 
-    assert intervention in ['patching', 'zero', 'mean', 'mean-positional'], f"Invalid intervention: {intervention}"
+    assert intervention in ['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'], f"Invalid intervention: {intervention}"
 
     if 'mean' in intervention:
         assert intervention_dataloader is not None, "Intervention dataloader must be provided for mean interventions"
         per_position = 'positional' in intervention
-        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position)
-        means = means.unsqueeze(0)
-        if not per_position:
-            means = means.unsqueeze(0)
+        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position,
+                                         legacy=intervention == 'mean-legacy')
 
     # This step cleans up the graph, removing components until it's fully connected
     graph.prune()
@@ -246,12 +244,12 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
             if intervention == 'patching':
                 # We intervene by subtracting out clean and adding in corrupted activations
                 with model.hooks(fwd_hooks_corrupted):
-                    corrupted_logits = model(corrupted_tokens, attention_mask=corrupted_attention_mask)
+                    model(corrupted_tokens, attention_mask=corrupted_attention_mask)
             else:
                 # In the case of zero or mean ablation, we skip the adding in corrupted activations
                 # but in mean ablations, we need to add the mean in
                 if 'mean' in intervention:
-                    activation_difference += means
+                    activation_difference += mean_ablation(means, activation_difference.shape[-3], per_position)
 
             # For some metrics (e.g. accuracy or KL), we need the clean logits
             if skip_clean:

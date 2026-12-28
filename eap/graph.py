@@ -5,7 +5,6 @@ import heapq
 from einops import einsum
 import torch
 from transformer_lens import HookedTransformer, HookedTransformerConfig
-import numpy as np
 
 from .visualization import get_node_fill_color, get_color
 
@@ -111,7 +110,7 @@ class LogitNode(Node):
 
     @in_graph.setter
     def in_graph(self, value):
-        raise ValueError(f"Cannot set in_graph for logits node (always True)")
+        raise ValueError("Cannot set in_graph for logits node (always True)")
 
 
 class MLPNode(Node):
@@ -324,7 +323,7 @@ class Graph:
             int: the backward index
         """
         if node_name == 'input':
-            raise ValueError(f"No backward for input node")
+            raise ValueError("No backward for input node")
         elif node_name == 'logits':
             return -1
         elif node_name[0] == 'm':
@@ -1013,9 +1012,9 @@ class Graph:
                             title='Edge Colors', fontsize=9, title_fontsize=10,
                             frameon=True, fancybox=False, edgecolor='black')
 
-        legend3 = ax.legend(handles=importance_elements, loc='lower center', bbox_to_anchor=(0.5, 0.0),
-                            title='Edge Width', fontsize=9, title_fontsize=10,
-                            frameon=True, fancybox=False, edgecolor='black')
+        ax.legend(handles=importance_elements, loc='lower center', bbox_to_anchor=(0.5, 0.0),
+                  title='Edge Width', fontsize=9, title_fontsize=10,
+                  frameon=True, fancybox=False, edgecolor='black')
 
         ax.add_artist(legend1)
         ax.add_artist(legend2)
@@ -1110,9 +1109,9 @@ def create_legend(filename: str):
                         title='Edge Colors (Effect Type)', fontsize=10, title_fontsize=12,
                         frameon=True, fancybox=True)
 
-    legend3 = ax.legend(handles=importance_elements, loc='lower left',
-                        title='Edge Width (Importance)', fontsize=10, title_fontsize=12,
-                        frameon=True, fancybox=True)
+    ax.legend(handles=importance_elements, loc='lower left',
+              title='Edge Width (Importance)', fontsize=10, title_fontsize=12,
+              frameon=True, fancybox=True)
 
     ax.add_artist(legend1)
     ax.add_artist(legend2)

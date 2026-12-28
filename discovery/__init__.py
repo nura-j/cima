@@ -5,8 +5,8 @@ from .config import DiscoveryConfig
 from .kstar import (choose_kstar, contrast_valid, derive_pool, median_curve, records_with_sweep,
                     select_kstar, trim_circuit)
 from .models import load_model, prepare_for_eap, resolve_device
-from .records import (circuit_record, graph_to_dict, load_records, reconstruct_graph,
-                      write_record)
+from .records import (circuit_record, discovery_inputs, graph_to_dict, load_records,
+                      reconstruct_graph, write_record)
 from .runner import CircuitDiscovery, split_files
 from .tasks import TASKS, TASK_NAMES, Task, get_task, select_tasks
 from .transfer import transfer_faithfulness
@@ -26,6 +26,7 @@ __all__ = [
     'split_files',
     # Records
     'circuit_record',
+    'discovery_inputs',
     'graph_to_dict',
     'write_record',
     'load_records',

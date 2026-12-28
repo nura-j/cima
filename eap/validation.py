@@ -223,7 +223,7 @@ def permutation_test(
     if verbose:
         print(f"Circuit size: {n_circuit_edges} edges")
         print(f"Observed Δ_T: {observed_delta:.4f}")
-        print(f"Generating null distribution...")
+        print("Generating null distribution...")
     
     # Generate null distribution
     null_distribution = []
@@ -269,7 +269,7 @@ def permutation_test(
     
     if verbose:
         print(f"\n{'='*60}")
-        print(f"Results:")
+        print("Results:")
         print(f"  Observed Δ_T: {observed_delta:.4f}")
         print(f"  Null mean: {np.mean(null_distribution):.4f}")
         print(f"  Null std: {np.std(null_distribution):.4f}")

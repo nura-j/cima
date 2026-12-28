@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Union
 from functools import partial
 from tqdm import tqdm
 import torch
@@ -221,9 +221,12 @@ def make_hooks_and_matrices(model: HookedTransformer, graph: Graph, batch_size: 
     return (fwd_hooks_corrupted, fwd_hooks_clean, bwd_hooks), activation_difference
 
 
-def compute_mean_activations(model: HookedTransformer, graph: Graph, dataloader: DataLoader, per_position=False):
-    """
-    Compute the mean activations of a graph's nodes over a dataset.
+def _legacy_mean_activations(model: HookedTransformer, graph: Graph, dataloader: DataLoader, per_position=False):
+    """The mean of EAP-IG and MIB, kept for comparisons ('mean-legacy').
+
+    Without positions it returns one vector for every node: the mean over nodes of each
+    node's output at the last real token divided by the prompt length. With positions it
+    sums over every position, padding included, and takes its length from the first batch.
     """
 
     def activation_hook(index, activations, hook, means=None, input_lengths=None):
@@ -291,3 +294,64 @@ def compute_mean_activations(model: HookedTransformer, graph: Graph, dataloader:
     means = means.squeeze(0)
     means /= total
     return means if per_position else means.mean(0)
+
+
+def compute_mean_activations(model: HookedTransformer, graph: Graph, dataloader: DataLoader, per_position=False,
+                             legacy: bool = False):
+    """Mean output of every source node over the real (non-padding) tokens of the clean prompts.
+
+    Returns a (n_forward, d_model) tensor, or with per_position a (n_pos, n_forward, d_model)
+    tensor whose row p averages the prompts that have a token at position p (n_pos is the
+    longest prompt). legacy=True gives the mean of EAP-IG and MIB (_legacy_mean_activations).
+    """
+    if legacy:
+        return _legacy_mean_activations(model, graph, dataloader, per_position)
+
+    processed_attn_layers = set()
+    hook_points_indices = []
+    for node in graph.nodes.values():
+        if isinstance(node, AttentionNode):
+            if node.layer in processed_attn_layers:
+                continue
+            processed_attn_layers.add(node.layer)
+        if not isinstance(node, LogitNode):
+            hook_points_indices.append((node.out_hook, graph.forward_index(node)))
+
+    device = next(model.parameters()).device
+    d_model = model.cfg.d_model
+    sums = torch.zeros((0 if per_position else 1, graph.n_forward, d_model), device=device, dtype=torch.float64)
+    counts = torch.zeros(sums.shape[0], device=device, dtype=torch.float64)
+
+    def activation_hook(index, activations, hook, mask=None):
+        acts = activations.detach().to(torch.float64)
+        m = mask.view(*mask.shape, *([1] * (acts.ndim - 2)))
+        if per_position:
+            sums[:acts.shape[1], index] += (acts * m).sum(0)
+        else:
+            sums[0, index] += (acts * m).sum((0, 1))
+
+    for batch in tqdm(dataloader, desc='Computing mean'):
+        batch_inputs = batch[0] if isinstance(batch, tuple) else batch
+        tokens, attention_mask, input_lengths, n_pos = tokenize_plus(model, batch_inputs, max_length=512)
+        mask = (torch.arange(n_pos, device=device)[None] < input_lengths.to(device)[:, None]).to(torch.float64)
+        if per_position:
+            if n_pos > sums.shape[0]:
+                grow = n_pos - sums.shape[0]
+                sums = torch.cat([sums, sums.new_zeros((grow, graph.n_forward, d_model))])
+                counts = torch.cat([counts, counts.new_zeros(grow)])
+            counts[:n_pos] += mask.sum(0)
+        else:
+            counts[0] += mask.sum()
+        hooks = [(hook_point, partial(activation_hook, index, mask=mask)) for hook_point, index in hook_points_indices]
+        with model.hooks(fwd_hooks=hooks):
+            model(tokens, attention_mask=attention_mask)
+
+    means = (sums / counts.clamp(min=1).view(-1, 1, 1)).to(model.cfg.dtype)
+    return means if per_position else means[0]
+
+
+def mean_ablation(means: torch.Tensor, n_pos: int, per_position: bool) -> torch.Tensor:
+    """Means from compute_mean_activations shaped to add to a (..., batch, n_pos, n_forward, d_model) tensor."""
+    if per_position:
+        return means[:n_pos].unsqueeze(0)
+    return means.unsqueeze(0).unsqueeze(0)

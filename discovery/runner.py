@@ -8,7 +8,7 @@ import torch
 
 from eap import EAPAnalyzer
 from .config import DiscoveryConfig
-from .records import circuit_record, write_record
+from .records import circuit_record, discovery_inputs, write_record
 from .tasks import Task, select_tasks
 
 
@@ -82,7 +82,8 @@ class CircuitDiscovery:
                     print(f"[run]    {key}")
                 try:
                     results, graph = self.analyzer.analyze(model, csv_path, model_name=name)
-                    write_record(circuit_record(task, name, results, graph), path)
+                    inputs = discovery_inputs(csv_path, cfg.settings())
+                    write_record(circuit_record(task, name, results, graph, inputs=inputs), path)
                     written[key] = path
                     if verbose:
                         print(f"         faithfulness={results['faithfulness']:.4f}, "

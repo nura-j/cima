@@ -3,8 +3,11 @@
 from dataclasses import dataclass, replace
 from typing import Iterable, List, Optional, Sequence
 
+from data_generation.causalgym.config import CAUSALGYM_FAMILIES
+
 SEMANTIC_ROLES = "SemanticRoles"
 FACTUAL = "Factual"
+CAUSALGYM = "CausalGym"
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,11 @@ def _factual(attribute: str) -> Task:
     return Task(f"Factual_{attribute}", FACTUAL, attribute, "recall")
 
 
+def _causalgym(task: str, family: str) -> Task:
+    # the phenomenon (agreement, npi, filler_gap, ...) is the operation type
+    return Task(f"CG_{task}", CAUSALGYM, task, family)
+
+
 TASKS: List[Task] = [
     Task("IOI", "IOI", "IOI", "selection", "PREDICATE"),
     Task("GreaterThan", "GreaterThan", "GreaterThan", "comparison", "OPERATOR"),
@@ -45,6 +53,7 @@ TASKS: List[Task] = [
                          "Goal", "Instrument", "Source", "Topic")],
     Task("SVA", "SVA", "SVA", "agreement"),
     *[_factual(a) for a in ("Country", "Continent", "Language")],
+    *[_causalgym(t, f) for f, ts in CAUSALGYM_FAMILIES.items() for t in ts],
 ]
 
 TASK_NAMES = [t.name for t in TASKS]

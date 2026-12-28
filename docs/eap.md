@@ -110,11 +110,11 @@ graph.to_json("goal_v1_s0.json")                # Graph.from_json reloads it
 | `EAP` | One gradient at the clean input times the activation difference |
 | `EAP-IG-activations` | Integrated gradients over interpolated activations instead of input embeddings |
 | `clean-corrupted` | Gradients averaged over the clean and the corrupted input |
-| `information-flow-routes` | Information flow routes (Ferrando et al., 2024); no metric needed |
+| `information-flow-routes` | Information flow routes (Ferrando et al., 2024); no metric needed. A position where no source contributes to a node's input (as for the inputs of layer 0, whose residual also holds the positional embedding) adds no importance; EAP-IG's version leaves those scores NaN |
 | `exact` | Patching each edge in turn on the whole graph; one evaluation per edge, for small models |
 | `ACDC` | Automatic circuit discovery (Conmy et al., 2023), below |
 
-`intervention` sets what a removed edge receives: `patching` (the corrupted activations, the default), `zero`, `mean` or `mean-positional` (the mean activations over the clean prompts, overall or per position). It applies in attribution and in evaluation, so with `zero` or `mean` the empty circuit is the fully ablated model. `EAP-IG-inputs`, its unequal-length variant and `clean-corrupted` need `patching`; `EAPConfig` rejects the other combinations. With `attribute` directly, the mean interventions need an `intervention_dataloader`; `EAPAnalyzer` uses the pairs themselves.
+`intervention` sets what a removed edge receives: `patching` (the corrupted activations, the default), `zero`, `mean`, `mean-positional` or `mean-legacy`. `mean` gives each node's mean output over every real (non-padding) token of the clean prompts; `mean-positional` gives it per position, each position averaged over the prompts that reach it, so prompts of different lengths are fine. `mean-legacy` is the mean of EAP-IG and MIB, kept for comparisons with MIB's results: one vector for every node, the mean over nodes of each node's output at the last token divided by the prompt length. The intervention applies in attribution and in evaluation, so with `zero` or a mean the empty circuit is the fully ablated model. `EAP-IG-inputs`, its unequal-length variant and `clean-corrupted` need `patching`; `EAPConfig` rejects the other combinations. With `attribute` directly, the mean interventions need an `intervention_dataloader`; `EAPAnalyzer` uses the pairs themselves.
 
 ### ACDC
 
@@ -152,3 +152,78 @@ stats["epsilon_minimal"], stats["permutation_pvalue"]
 ```
 
 Epsilon-minimality removes each circuit edge in turn and checks that performance drops by more than `epsilon`; the permutation test compares the circuit with random circuits of the same size.
+
+## Circuit hypothesis tests
+
+```python
+from eap import Graph, PairDataset, HypothesisTestConfig, circuit_hypothesis_tests
+
+graph = Graph.from_json("importances.json")      # a scored graph
+graph.apply_topn(100, absolute=True)             # the circuit to test
+loader = PairDataset("sva_v1_s1.csv").to_dataloader(20)
+result = circuit_hypothesis_tests(model, graph, loader, HypothesisTestConfig())
+result["sufficiency"]["passed"], result["minimality"]["n_unnecessary"]
+```
+
+`circuit_hypothesis_tests` scores the circuit set in `graph.in_graph` against the model on held-out pairs and returns one entry per test, each with its p-value and `passed`. Scores are the per-prompt log-probability gaps of `cnp_metric`; every edge outside the circuit receives the configured intervention (default `patching`), and the complement keeps every edge except the circuit's.
+
+| Test | Question | Passes when |
+| --- | --- | --- |
+| `equivalence` | Does the circuit score above the model on about half of the prompts? The null hypothesis is \|P(circuit > model) − 1/2\| < `epsilon`; a binomial test at its boundary | the null is not rejected |
+| `independence` | With the circuit knocked out, are the complement's scores unrelated to the model's? HSIC with Gaussian kernels (width: the median distance), permutation test | independence is not rejected |
+| `sufficiency` | Is the circuit closer to the model than random circuits of its size? Distance: mean squared per-prompt difference | it beats random circuits in more than a share `quantile` of draws (binomial test) |
+| `partial_necessity` | Does knocking out the circuit move the scores further from the model than knocking out random circuits of its size? | as for sufficiency |
+| `minimality` | Does removing each circuit edge change the circuit's scores more than removing a random edge from the circuit grown by one random path? | no edge is found unnecessary (binomial test per edge, Bonferroni over edges) |
+
+Random circuits grow by random walks from the input to the logits, uniform over each node's outgoing edges, until they hold at least the requested number of edges; `eap.grow_circuit` and `eap.random_path` draw them. A circuit is evaluated after pruning, as `evaluate_graph` does.
+
+| `HypothesisTestConfig` | Default | Meaning |
+| --- | --- | --- |
+| `tests` | all five | Subset of `HYPOTHESIS_TESTS` |
+| `intervention` | `patching` | What an edge outside the circuit receives |
+| `epsilon` | 0.1 | Equivalence tolerance |
+| `quantile` | 0.9 | Share of random circuits to beat (sufficiency, partial necessity, minimality) |
+| `alpha` | 0.05 | Significance level |
+| `n_random_circuits` | 100 | Random circuits per test |
+| `n_permutations` | 1000 | HSIC permutations |
+| `distance` | `l2` | `l2` (squared) or `l1` per-prompt difference |
+| `max_edges` | `None` | Minimality: test only the first n circuit edges |
+| `seed` | 0 | Random circuits and permutations |
+
+`HypothesisTestConfig.quick()` uses 50 random circuits and 200 permutations. With `quantile` 0.9 and `alpha` 0.05 a circuit that beats every random circuit is significant only from 29 draws on, and with fewer random circuits sufficiency and partial necessity cannot pass. A test costs about one circuit evaluation per random circuit (two per draw for minimality, plus one per tested edge).
+
+## Faithfulness under each intervention
+
+```python
+from eap import ablation_report, ablation_table
+
+report = ablation_report(model, graph, loader)   # patching, zero, mean, mean-positional
+print(ablation_table(report))
+report["zero"]["per_prompt"]                     # median, q25, q75, p5, worst, best, n
+```
+
+For each intervention the circuit, the model and the empty circuit (every edge ablated) are scored per prompt. Faithfulness is (circuit − empty) / (model − empty), on the means and per prompt; prompts whose model and empty scores differ by less than `min_gap` are left out of the per-prompt values. Under `patching` the empty circuit is the corrupted run. Under `zero` and the mean interventions the logits still read what belongs to no node: the positional embedding (the input node is the token embedding, `hook_embed`) and the attention output biases. The mean interventions average over `intervention_dataloader` (default: the pairs themselves).
+
+## Testing a stored circuit
+
+```bash
+python -m discovery.scripts.test_circuit --model EleutherAI/pythia-14m \
+    --graph analysis/pythia14m_multi/results/sva_v1_s0_results.json \
+    --pairs analysis/pythia14m/splits_variants/sva_v1_s1.csv --out results/circuit_tests/sva_v1_s0
+```
+
+The script runs the hypothesis tests and the ablation report on one circuit, a circuit record of `discovery` or a scored graph, and writes `<out>.json`. Scoring a circuit on another split of the same pool, as above, tests it on prompts it was not found on.
+
+| Option | Meaning |
+| --- | --- |
+| `--model` | Hugging Face name, a custom checkpoint (`.pt`) or `interpbench` |
+| `--graph` | Circuit record of `discovery` (`*_results.json`), scored graph (`.json` or `.pt`), or `reference` for the known InterpBench IOI circuit |
+| `--pairs`, `--n_pairs` | Pairs to score the circuit on, and how many of them (default: all) |
+| `--top_k` | Keep the top k edges by \|score\| (default: all the circuit's edges) |
+| `--tests` | Hypothesis tests (default: all; none skips them) |
+| `--interventions` | Interventions of the ablation report (default: all; none skips it) |
+| `--test_intervention` | Intervention of the hypothesis tests (default: `patching`) |
+| `--n_random`, `--n_permutations`, `--max_edges`, `--quick`, `--seed` | As in `HypothesisTestConfig` |
+| `--batch_size`, `--device`, `--dtype` | Evaluation settings (default: 20, `cpu`, `float32`) |
+
+`notebooks/evaluation_check.ipynb` checks the mean interventions, the hypothesis tests and the ablation report against direct computations, and reruns the tests of the SVA circuits reported in the paper.

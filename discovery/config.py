@@ -91,6 +91,11 @@ class DiscoveryConfig:
     def resolved_out_dir(self) -> str:
         return self.out_dir.format(model=self.model_short)
 
+    def settings(self) -> dict:
+        """The settings that determine a circuit, as stored in its record."""
+        return {k: getattr(self, k) for k in ("model", "method", "intervention", "ig_steps", "acdc_threshold",
+                                              "top_k", "k_sweep", "batch_size", "dtype")}
+
     def eap_config(self) -> EAPConfig:
         return EAPConfig(method=self.method, intervention=self.intervention, ig_steps=self.ig_steps,
                          acdc_threshold=self.acdc_threshold, top_k=self.top_k,

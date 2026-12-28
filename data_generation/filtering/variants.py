@@ -6,7 +6,8 @@ For every <pool_dir>/<task>/<variant>/prompts_raw.csv:
    tokens for the model's tokenizer, so that the pair can be patched position
    by position without padding one side; " " + target and " " + foil must
    each be one token (target and foil without the space when the pool's
-   answer_space column is False, as after the JSON templates of factual recall).
+   answer_space column is False, as after the JSON templates of factual recall;
+   target_space and foil_space columns, as in the CausalGym pools, set it per answer).
 2. Behaviour check (the both-correct rule):
      roles, IOI, SVA     clean:     P(target) > P(foil)
      and factual recall  corrupted: P(foil)   > P(target)
@@ -115,6 +116,20 @@ def answer_space(row) -> bool:
     return True if pd.isna(value) else bool(value)
 
 
+def answer_spaces(row) -> Tuple[bool, bool]:
+    """Whether target and foil follow a space: target_space and foil_space when the pool
+    has them, else answer_space for both."""
+    space = answer_space(row)
+
+    def flag(col):
+        value = row.get(col, None)
+        if value is None or (not isinstance(value, str) and pd.isna(value)):
+            return space
+        return value.strip().lower() != "false" if isinstance(value, str) else bool(value)
+
+    return flag("target_space"), flag("foil_space")
+
+
 def two_digit_token_ids(tokenizer) -> Dict[str, int]:
     """'00'..'99' -> token id; multi-token values are left out.
 
@@ -166,7 +181,7 @@ def filter_contrastive(df: pd.DataFrame, model, tokenizer, device: str, batch_si
         if equal_token_length and not same_length(tokenizer, r["clean"], r["corrupted"]):
             stats["n_length_mismatch"] += 1
             continue
-        space = answer_space(r)
+        space, foil_space = answer_spaces(r)
         t = single_token_id(tokenizer, r["target_word"], space)
         if t is None:
             continue
@@ -175,7 +190,7 @@ def filter_contrastive(df: pd.DataFrame, model, tokenizer, device: str, batch_si
             w = str(r.get(col, "") or "").strip()
             if not w or w == str(r["target_word"]):
                 continue
-            f = single_token_id(tokenizer, w, space)
+            f = single_token_id(tokenizer, w, foil_space)
             if f is not None and f != t:
                 cands[f] = w
         if not cands:
@@ -187,6 +202,7 @@ def filter_contrastive(df: pd.DataFrame, model, tokenizer, device: str, batch_si
         foil_words.append(cands)
     stats["n_single_token"] = len(keep_idx)
     if not keep_idx:
+        stats["n_kept"], stats["corrupted_check"] = 0, require_corrupted
         return pd.DataFrame(), stats
 
     sub = df.loc[keep_idx].reset_index(drop=True)
@@ -226,6 +242,7 @@ def filter_contrastive(df: pd.DataFrame, model, tokenizer, device: str, batch_si
                 "clean_win": True, "corr_win": corr_win,
                 "clean_argmax_correct": argmax_correct,
                 **({"answer_space": spaces[j]} if "answer_space" in df.columns else {}),
+                **{c: r[c] for c in ("target_space", "foil_space") if c in df.columns},
             })
     stats["n_kept"], stats["corrupted_check"] = len(rows), require_corrupted
     return pd.DataFrame(rows), stats
@@ -252,6 +269,7 @@ def filter_greater_than(df: pd.DataFrame, model, tokenizer, device: str, batch_s
     keep = [i for i, r in df.iterrows() if str(r["target_word"]).zfill(2) in digit_ids]
     stats["n_single_token"] = len(keep)
     if not keep:
+        stats["n_kept"], stats["corrupted_check"] = 0, require_corrupted
         return pd.DataFrame(), stats
     sub = df.loc[keep].reset_index(drop=True)
     lp_clean = last_token_logprobs(model, tokenizer, list(sub["clean"]), device, batch_size)

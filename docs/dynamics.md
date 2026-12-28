@@ -99,6 +99,36 @@ hessian = HessianAnalyzer(HessianConfig(n_components=5)).analyze_step(model, tra
 
 Loading an ABSynth corpus with `TextDataset` or `get_dataloader` registers its annotations for the `absynth` source. Probes are trained and used with the same label source, since the category sets differ.
 
+### Probes on any labels
+
+`dynamics.label_probes` trains probes on labels you supply, for any TransformerLens model (a Hugging Face name or a custom checkpoint, through `discovery.models.load_model`). The texts and labels are two columns of a table (CSV, JSON or JSONL): a column of the data_generation pair files such as `target_role`, or a file of your own. Each text is run once with `run_with_cache`, in batches padded on the right with BOS prepended, keeping only the hooks of the chosen layers; the activation at the chosen position is one example. The examples are split once into training and test sets, stratified by class, and one probe is trained per layer.
+
+```python
+from discovery.models import load_model
+from dynamics.label_probes import LabelProbeConfig, probe_labels, probe_table
+
+model = load_model("EleutherAI/pythia-14m", "cpu")
+config = LabelProbeConfig(label_column="target_role", layers=None, hook="resid_post", position="last",
+                          save_path="results/probes/sva")
+report = probe_labels(model, "analysis/pythia14m/splits_variants/sva_v1_s0.csv", config)
+print(probe_table(report))
+```
+
+| Option | Values |
+| --- | --- |
+| `text_column`, `label_column` | Columns of the table (defaults `clean` and `label`) |
+| `layers` | `None` (every layer) or a list of layer indices |
+| `hook` | `resid_pre`, `resid_mid`, `resid_post` (default), `attn_out`, `mlp_out`, read at `blocks.<layer>.hook_<name>`, or any hook name with `{layer}` in it |
+| `position` | `last` (last real token, default), `mean` (mean over the real tokens), `first` (first token after BOS), an int (that token, BOS at 0; negative counts from the end) or `all` (every real token) |
+| `multilabel` | `False`: one class per example, softmax and cross-entropy; `True`: `\|`-separated label sets, sigmoid and binary cross-entropy |
+| `probe_type`, `hidden_dim` | `linear` (default), or `mlp` with one hidden ReLU layer of `hidden_dim` units |
+| `test_size`, `seed` | Share of examples held out (0.2) and the seed of the split and the probe |
+| `epochs`, `lr`, `weight_decay` | Full-batch Adam on standardised activations (100, 0.01, 1e-4) |
+| `batch_size` | Texts per forward pass when caching (64) |
+| `save_path` | Folder for `probe_layer<i>.pt` and `report.json` |
+
+With `position="all"` the label column holds one label per token of the text (BOS excluded), as a space-separated string or a JSON list; a row whose count differs from the model's tokens is refused with its text, and the split keeps the tokens of one text on one side. The report gives, per layer, the hook name, the test and training accuracy, the accuracy of always predicting the most frequent training class (or set) and the test accuracy per class. `cache_activations(model, texts, layers, hook, position)` returns the activations alone, for other analyses.
+
 ## Training
 
 ```python
@@ -164,6 +194,15 @@ python -m dynamics.scripts.train_probes --checkpoint EleutherAI/pythia-14m \
 ```
 
 A saved probe is loaded with its own type and hidden size, whatever the settings of the run that loads it.
+
+`probe_labels` takes the options of `LabelProbeConfig`, plus `--model`, `--data`, `--dtype` and `--out`, and prints the accuracy per layer:
+
+```bash
+python -m dynamics.scripts.probe_labels --model EleutherAI/pythia-14m \
+    --data analysis/pythia14m/splits_variants/sva_v1_s0.csv --label_column target_role --out results/probes/sva
+python -m dynamics.scripts.probe_labels --model gpt2 --data my_texts.csv --text_column text \
+    --label_column tags --position all --layers 3 6 9 --hook mlp_out --out results/probes/tags
+```
 
 ## Differences from the original TRACE code
 

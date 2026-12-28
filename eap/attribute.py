@@ -4,17 +4,16 @@ from torch.utils.data import DataLoader
 from transformer_lens import HookedTransformer
 import torch
 from torch import Tensor
-from typing import Callable, Optional
 from functools import partial
 from einops import einsum
 from tqdm import tqdm
-from .utils import tokenize_plus, make_hooks_and_matrices, compute_mean_activations
+from .utils import tokenize_plus, make_hooks_and_matrices, compute_mean_activations, mean_ablation
 from .evaluate import evaluate_graph, evaluate_baseline
 from .graph import Graph
 
 
 def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor],
-                     intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching',
+                     intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                      intervention_dataloader: Optional[DataLoader] = None, quiet=False):
     """Gets scores via exact patching, by repeatedly calling evaluate graph.
 
@@ -48,7 +47,7 @@ def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader: DataLoa
 
 def get_scores_acdc(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor],
                     threshold: float = 0.01,
-                    intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching',
+                    intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                     intervention_dataloader: Optional[DataLoader] = None, quiet=False):
     """Scores edges with ACDC (Conmy et al., 2023): starting from the full graph, visits the nodes
     from the logits back to the input and removes each incoming edge in turn. A removal is kept
@@ -109,7 +108,7 @@ def get_scores_acdc(model: HookedTransformer, graph: Graph, dataloader: DataLoad
 
 
 def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor],
-                   intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching',
+                   intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                    intervention_dataloader: Optional[DataLoader] = None, quiet=False,
                    track_last_token_only: bool = False):
     """Gets edge attribution scores using EAP.
@@ -129,10 +128,8 @@ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader: DataLoade
     if 'mean' in intervention:
         assert intervention_dataloader is not None, "Intervention dataloader must be provided for mean interventions"
         per_position = 'positional' in intervention
-        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position)
-        means = means.unsqueeze(0)
-        if not per_position:
-            means = means.unsqueeze(0)
+        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position,
+                                         legacy=intervention == 'mean-legacy')
 
     total_items = 0
     dataloader = dataloader if quiet else tqdm(dataloader)
@@ -157,7 +154,7 @@ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader: DataLoade
             elif 'mean' in intervention:
                 # In the case of zero or mean ablation, we skip the adding in corrupted activations
                 # but in mean ablations, we need to add the mean in
-                activation_difference += means
+                activation_difference += mean_ablation(means, activation_difference.shape[-3], per_position)
 
             # For some metrics (e.g. accuracy or KL), we need the clean logits
             clean_logits = model(clean_tokens, attention_mask=attention_mask)
@@ -469,16 +466,14 @@ def get_scores_eap_ig(model: HookedTransformer, graph: Graph, dataloader: DataLo
 
 def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader: DataLoader,
                               metric: Callable[[Tensor], Tensor],
-                              intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching',
+                              intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                               steps=30, intervention_dataloader: Optional[DataLoader] = None, quiet=False,
                               track_last_token_only: bool = False):
     if 'mean' in intervention:
         assert intervention_dataloader is not None, "Intervention dataloader must be provided for mean interventions"
         per_position = 'positional' in intervention
-        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position)
-        means = means.unsqueeze(0)
-        if not per_position:
-            means = means.unsqueeze(0)
+        means = compute_mean_activations(model, graph, intervention_dataloader, per_position=per_position,
+                                         legacy=intervention == 'mean-legacy')
 
     scores = torch.zeros((graph.n_forward, graph.n_backward), device=next(model.parameters()).device, dtype=model.cfg.dtype)
 
@@ -501,7 +496,7 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
                 _ = model(corrupted_tokens, attention_mask=attention_mask)
 
         elif 'mean' in intervention:
-            activation_difference += means
+            activation_difference += mean_ablation(means, activation_difference.shape[-3], per_position)
 
         with model.hooks(fwd_hooks=fwd_hooks_clean):
             clean_logits = model(clean_tokens, attention_mask=attention_mask)
@@ -643,7 +638,11 @@ def get_scores_information_flow_routes(model: HookedTransformer, graph: Graph, d
                 proximity = torch.clamp(
                     - torch.linalg.vector_norm(unsqueezed_output_activations[:, :, :prev_index] - acts, ord=1,
                                                dim=-1) + torch.linalg.vector_norm(acts, ord=1, dim=-1), min=0)
-                importance = proximity / torch.sum(proximity, dim=2, keepdim=True)
+                # The residual also holds what belongs to no node (positional embeddings, biases),
+                # so every proximity can be 0 at a position (layer 0, for example); that
+                # position then gives no importance instead of 0/0.
+                total = torch.sum(proximity, dim=2, keepdim=True)
+                importance = torch.where(total > 0, proximity / total.clamp(min=torch.finfo(total.dtype).tiny), 0.0)
                 # importance: batch pos forward backward
                 # aggregate over positions via sum/mean to get importance: forward backward
                 # first mask out importances for padding positions
@@ -712,7 +711,7 @@ def get_scores_information_flow_routes(model: HookedTransformer, graph: Graph, d
 allowed_aggregations = {'sum', 'mean'}
 METHODS = ['EAP', 'EAP-IG-inputs', 'EAP-IG-inputs-vary-length', 'clean-corrupted',
            'EAP-IG-activations', 'information-flow-routes', 'exact', 'ACDC']
-INTERVENTIONS = ['patching', 'zero', 'mean', 'mean-positional']
+INTERVENTIONS = ['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy']
 # Methods defined only for patching with the corrupted prompt
 PATCHING_ONLY = ['EAP-IG-inputs', 'EAP-IG-inputs-vary-length', 'clean-corrupted']
 # Methods that score edges with gradients
@@ -722,7 +721,7 @@ GRADIENT_METHODS = ['EAP', 'EAP-IG-inputs', 'EAP-IG-inputs-vary-length', 'clean-
 def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor],
               method: Literal['EAP', 'EAP-IG-inputs', 'EAP-IG-inputs-vary-length', 'clean-corrupted',
                               'EAP-IG-activations', 'information-flow-routes', 'exact', 'ACDC'],
-              intervention: Literal['patching', 'zero', 'mean', 'mean-positional'] = 'patching', aggregation='sum',
+              intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching', aggregation='sum',
               ig_steps: Optional[int] = None, intervention_dataloader: Optional[DataLoader] = None, quiet=False,
               track_last_token_only: bool = False, acdc_threshold: float = 0.01):
     """Score every edge of `graph` on `dataloader` and store the scores in graph.scores.
