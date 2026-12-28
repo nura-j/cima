@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="CIMA">
+  <mask id="circuit" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+    <rect width="128" height="128" fill="#fff"/>
+    <g fill="none" stroke="#000" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 98 L54 66 V26"/>
+      <path d="M54 66 L84 98"/>
+    </g>
+    <circle cx="32" cy="98" r="8"/>
+    <circle cx="84" cy="98" r="8"/>
+    <circle cx="54" cy="66" r="8"/>
+    <circle cx="54" cy="24" r="15.5"/>
+  </mask>
+  <path d="M12 110 L54 26 L80 72 L93 54 L116 110 Z" fill="#08005E" stroke="#08005E" stroke-width="12" stroke-linejoin="round" mask="url(#circuit)"/>
+  <circle cx="54" cy="24" r="10.5" fill="#750040"/>
+</svg>
