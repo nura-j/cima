@@ -31,13 +31,14 @@ def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader: DataLoa
     baseline = evaluate_baseline(model, dataloader, metric).mean().item()
     edges = graph.edges.values() if quiet else tqdm(graph.edges.values())
     for edge in edges:
-        # evaluate_graph prunes the graph in place (removing an edge can disconnect its
-        # parent), so the whole graph is restored after each test
+        # Without pruning: pruning would drop a child whose only input is this edge, and with it every edge out of
+        # the child, so under zero and mean ablation the score would be the child's removal, not the edge's (under
+        # patching the two agree). The whole graph is still restored after each test.
         saved = graph.in_graph.clone(), graph.nodes_in_graph.clone()
         edge.in_graph = False
         intervened_performance = evaluate_graph(model, graph, dataloader, metric, intervention=intervention,
                                                 intervention_dataloader=intervention_dataloader,
-                                                quiet=True, skip_clean=True).mean().item()
+                                                quiet=True, skip_clean=True, prune=False).mean().item()
         edge.score = intervened_performance - baseline
         graph.in_graph[:], graph.nodes_in_graph[:] = saved
 
