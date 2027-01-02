@@ -584,7 +584,7 @@ class Graph:
             parent = top_edge.parent
             if not parent.in_graph:
                 parent.in_graph = True
-                parent_parent_edges = sorted([parent_edge for parent_edge in parent.parent_edges],
+                parent_parent_edges = sorted(sorted(parent.parent_edges, key=lambda edge: edge.name),
                                              key=lambda edge: abs_id(edge.score), reverse=True)
                 edges = heapq.merge(edges, parent_parent_edges, key=lambda edge: abs_id(edge.score), reverse=True)
 
