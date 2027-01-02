@@ -15,7 +15,7 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
                    metrics: Union[Callable[[Tensor], Tensor], List[Callable[[Tensor], Tensor]]],
                    quiet=False, intervention: Literal['patching', 'zero', 'mean', 'mean-positional', 'mean-legacy'] = 'patching',
                    intervention_dataloader: Optional[DataLoader] = None, skip_clean: bool = True,
-                   track_last_token_only: bool = False) -> Union[
+                   track_last_token_only: bool = False, prune: bool = True) -> Union[
     torch.Tensor, List[torch.Tensor]]:
     """Evaluate a circuit (i.e. a graph where only some nodes are false, probably created by calling graph.apply_threshold). You probably want to prune
         beforehand to make sure your circuit is valid.
@@ -29,6 +29,9 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
         intervention (Literal[&#39;patching&#39;, &#39;zero&#39;, &#39;mean&#39;,&#39;mean, optional): Which ablation to evaluate with respect to.
             'patching' is an interchange intervention; mean-positional takes the positional mean over the given dataset. Defaults to 'patching'.
         intervention_dataloader (Optional[DataLoader], optional): The dataset to take the mean over. Must be set if intervention is mean or mean-positional. Defaults to None.
+        prune (bool, optional): Whether to prune the graph in place first, dropping nodes without incoming or outgoing edges
+            and the edges of dropped nodes. Defaults to True. Exact patching passes False, so that removing an edge
+            removes that edge alone, even when it is its child's only input.
 
     Returns:
         Union[torch.Tensor, List[torch.Tensor]]: A tensor (or list thereof) of faithfulness scores; if a list, each list entry
@@ -47,7 +50,8 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
                                          legacy=intervention == 'mean-legacy')
 
     # This step cleans up the graph, removing components until it's fully connected
-    graph.prune()
+    if prune:
+        graph.prune()
 
     # Construct a matrix that indicates which edges are in the graph
     in_graph_matrix = graph.in_graph.to(device=next(model.parameters()).device, dtype=model.cfg.dtype)
